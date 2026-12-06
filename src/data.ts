@@ -273,7 +273,7 @@ export const photos: Photo[] = [
 export const homeFeed = photos;
 
 /** Slugs of the 5 collections that remain browsable under `/collections`. */
-export const keptCollectionSlugs = ["noir-et-blanc", "alpine-escape", "european-feel", "jazzy-blues", "dorset", "harman-phoenix"] as const;
+export const keptCollectionSlugs = ["noir-et-blanc", "alpine-escape", "dorset", "european-feel", "jazzy-blues", "harman-phoenix"] as const;
 export type CollectionSlug = (typeof keptCollectionSlugs)[number];
 
 /**
