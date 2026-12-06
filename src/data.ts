@@ -248,7 +248,7 @@ export const photos: Photo[] = [
   { src: "home-feed/hand-touching-glass-ukrainian-text.jpg", aspectRatio: horizontal, place: "Užupis, Vilnius, Lithuania", year: "2026", description: "Everyone has a right to love." },
   { src: "jazzy-blues/hydrangeas-and-bike-jazzy-blues.jpg", aspectRatio: vertical, place: "Den Haag, Netherlands", year: "2026" },
   { src: "jazzy-blues/street-motion-blur-jazzy-blues.jpg", aspectRatio: horizontal, place: "Düsseldorf, Germany", year: "2026" },
-  { src: "harman-phoenix/cyclist-in-sunlit-street.jpg", aspectRatio: vertical },
+  { src: "harman-phoenix/cyclist-in-sunlit-street.jpg", aspectRatio: vertical, place: "Berlin, Germany", year: "2025" },
   { src: "home-feed/kei-truck-japanese-garden.jpg", aspectRatio: horizontal, place: "Japanese Garden, Kretingos rajone, Lithuania", year: "2026", description: "Kei Truck" },
   { src: "jazzy-blues/white-flowers-jazzy-blues.jpg", aspectRatio: vertical, year: "2026" },
   { src: "noir-et-blanc/foggy-road-with-bare-trees-bw.jpg", aspectRatio: horizontal, year: "2025" },
