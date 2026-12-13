@@ -18,17 +18,16 @@ import { useImageRetry } from "@/utils/useImageRetry";
 import { blurStyle } from "@/utils/blur";
 import { prefersReducedMotion, useReducedMotion } from "@/utils/useReducedMotion";
 import {
-  FADE_MS,
-  FLIGHT_MS,
-  GSAP_EASE,
-  SNAP_MS,
+  EASE_IN_OUT,
+  EASE_OUT,
+  EASE_STANDARD,
+  LIGHTBOX,
 } from "@/components/intro/introTimings";
 import { horizontal } from "@/data";
 import { useLightbox, type LightboxPhoto } from "./LightboxProvider";
 import {
   getTileImageSrc,
   killMorph,
-  morphClose,
   morphOpen,
   revealAllTiles,
   setTileHidden,
@@ -36,26 +35,23 @@ import {
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Everything that is not the photo itself. Faded as one group on open and
- *  close, via this attribute rather than a ref per element. */
+/**
+ * Everything that is not the photo itself. Each element carries a ROLE as the
+ * attribute's value, because the open sequence staggers them separately:
+ * the caption, the controls (close pill, arrows, counter) and the strip each
+ * arrive on their own beat (see `LIGHTBOX` in introTimings.ts).
+ */
 const CHROME_SELECTOR = "[data-lb-chrome]";
+const CAPTION_SELECTOR = '[data-lb-chrome="caption"]';
+const CONTROLS_SELECTOR = '[data-lb-chrome="controls"]';
+const STRIP_SELECTOR = '[data-lb-chrome="strip"]';
 
-// The lightbox's CHROME is on the site's shared scale; its morph deliberately
-// is not (see lightboxMorph.ts). Backdrop and chrome are pure opacity changes
-// on things that do not move, so FADE_MS; chrome leaving is something getting
-// out of the way, so SNAP_MS; the hero fade and the photo crossfade are short
-// moves, so FLIGHT_MS. Every one of these was already within ~60ms of its
-// beat — they were tuned by eye to the same tempo, just never told about it.
-const BACKDROP_IN_S = FADE_MS / 1000;
-const BACKDROP_OUT_S = FADE_MS / 1000;
-const CHROME_IN_S = FADE_MS / 1000;
-const CHROME_IN_DELAY_S = SNAP_MS / 1000;
-const CHROME_OUT_S = SNAP_MS / 1000;
 /** Fallback when there is no tile to morph from/to (deep link, or a photo
- *  past the end of the home feed's rendered page). */
-const HERO_FADE_S = FLIGHT_MS / 1000;
-/** Crossfade when switching photos with the arrows or the thumb strip. */
-const SWITCH_S = FLIGHT_MS / 1000;
+ *  past the end of the home feed's rendered page): the hero just fades up. */
+const HERO_FADE_S = LIGHTBOX.backdropDur;
+/** Slide + fade when switching photos with the arrows, swipe or thumb strip. */
+const SWITCH_S = LIGHTBOX.switchDur;
+const SWITCH_SHIFT_PX = LIGHTBOX.switchShift;
 /**
  * Last-resort valve for a switch that never reports back — an aborted request,
  * a tab resuming from sleep. See the timeout effect for why it exists.
@@ -256,6 +252,72 @@ function ArrowIcon({ direction }: { direction: "left" | "right" }) {
   );
 }
 
+/**
+ * The "03/134" counter. On a change the old label fades out over
+ * `counterOutDur` while the new one fades in `counterInDelay` behind it, the
+ * reference's counterA / counterB crossfade. The two labels are stacked in one
+ * grid cell, so nothing reflows; both are `aria-hidden` and the paragraph
+ * carries the label for assistive tech. State changes once per photo (never
+ * per frame) and the fade itself is opacity-only.
+ */
+function LightboxCounter({ label, ariaLabel }: { label: string; ariaLabel: string }) {
+  const [pair, setPair] = useState({ cur: label, prev: label });
+  if (pair.cur !== label) setPair({ cur: label, prev: pair.cur });
+
+  const curRef = useRef<HTMLSpanElement>(null);
+  const prevRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const cur = curRef.current;
+    const prev = prevRef.current;
+    if (!cur || !prev || pair.prev === pair.cur) return;
+    if (prefersReducedMotion()) {
+      gsap.set(cur, { opacity: 1 });
+      gsap.set(prev, { opacity: 0 });
+      return;
+    }
+    const tl = gsap.timeline();
+    tl.fromTo(
+      prev,
+      { opacity: 1 },
+      { opacity: 0, duration: LIGHTBOX.counterOutDur, ease: EASE_STANDARD },
+      0
+    ).fromTo(
+      cur,
+      { opacity: 0 },
+      {
+        opacity: 1,
+        duration: LIGHTBOX.counterInDur,
+        ease: EASE_STANDARD,
+      },
+      LIGHTBOX.counterInDelay
+    );
+    return () => {
+      tl.kill();
+    };
+  }, [pair]);
+
+  return (
+    <p
+      data-lb-chrome="controls"
+      className="mt-8 grid shrink-0 justify-items-center text-center tabular-nums"
+      aria-label={ariaLabel}
+    >
+      <span
+        ref={prevRef}
+        aria-hidden="true"
+        className="col-start-1 row-start-1"
+        style={{ opacity: 0 }}
+      >
+        {pair.prev}
+      </span>
+      <span ref={curRef} aria-hidden="true" className="col-start-1 row-start-1">
+        {pair.cur}
+      </span>
+    </p>
+  );
+}
+
 interface ThumbProps {
   photo: LightboxPhoto;
   index: number;
@@ -314,9 +376,9 @@ function LightboxThumb({ photo, index, active, render, onSelect, observe }: Thum
       aria-current={active || undefined}
       aria-label={active ? `${buildAlt(photo)} (current photo)` : buildAlt(photo)}
       onClick={() => onSelect(index)}
-      className={`relative block h-[40px] shrink-0 cursor-pointer overflow-hidden outline-none transition-opacity duration-200 ${
+      className={`relative block h-[40px] shrink-0 cursor-pointer overflow-hidden outline-none transition-opacity duration-[400ms] ease-[cubic-bezier(0.25,0.1,0.25,1)] ${
         thumbHorizontal ? "aspect-[36/24]" : "aspect-[22/32]"
-      } ${active ? "opacity-100" : "opacity-40 hover:opacity-70"} ${blur ? "" : "bg-fg/10"}`}
+      } ${active ? "opacity-100" : "opacity-20 hover:opacity-70"} ${blur ? "" : "bg-fg/10"}`}
       style={blur}
     >
       {showImage ? (
@@ -409,7 +471,7 @@ interface OverlayProps {
 }
 
 /**
- * The lightbox overlay, mounted only while open (plus the close morph).
+ * The lightbox overlay, mounted only while open (plus the close fade).
  *
  * ## The bug this file's structure exists to prevent
  * `?photo=<n>` is the single source of truth for both "is the lightbox open"
@@ -430,18 +492,16 @@ interface OverlayProps {
  * extra commit, so no frame of the wrong photo.
  *
  * ## Open / close, beat by beat
- * open   backdrop fades up over the grid; chrome follows just behind; the
- *        hero FLIPs out of the clicked tile's rect into its own layout box
- *        (`morphOpen`), painting the tile's already-cached image underneath
- *        itself so the growing box is never empty.
- * close  chrome snaps out; the backdrop fades away to reveal the grid; the
- *        hero FLIPs back down into its tile and that tile is un-hidden on the
- *        frame the hero lands (`morphClose`); only then does the overlay
- *        unmount.
+ * open   backdrop fades up over the grid; the hero grows out of the clicked
+ *        tile (`morphOpen`: scale + translate), painting the tile's already-
+ *        cached image underneath itself so the growing box is never empty;
+ *        then the caption, the controls and the strip arrive in that order,
+ *        each on its own beat (`LIGHTBOX` in introTimings.ts).
+ * close  hero, chrome and backdrop fade out together; the tile the hero was
+ *        standing in for is restored first, behind the still-opaque backdrop;
+ *        only then does the overlay unmount.
  *
- * Every one of those has a no-tile fallback (a deep link has no tile to come
- * from; the paginated home feed may have no tile to return to) which degrades
- * to a fade rather than animating from a garbage rect.
+ * A deep link has no tile to grow from, so its hero fades up instead.
  */
 function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
   const { photos, index, morphFromClick, close, next, prev, goTo } = useLightbox();
@@ -589,25 +649,64 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
     return () => window.clearTimeout(t);
   }, [switchingTo, incomingLoaded]);
 
-  // Hide the resting photo and show the incoming placeholder frame the same
-  // frame the route changes — do not wait for the full-size image to load.
+  // Slide the outgoing photo away and the incoming frame in the same frame the
+  // route changes; do not wait for the full-size image to load. Both moves are
+  // transform + opacity only. `dir` is +1 going forward (outgoing leaves to
+  // the left, incoming arrives from the right) and -1 going back.
+  const switchStartRef = useRef(0);
+  const prevSwitchingRef = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (switchingTo === null) return;
+    const wasSwitching = prevSwitchingRef.current !== null;
+    prevSwitchingRef.current = switchingTo;
+    const outgoing = heroRef.current;
+    if (switchingTo === null) {
+      // The visitor came back to the photo on screen before the switch landed
+      // (and it was not a landing, which resets the layer itself): bring the
+      // slid-out layer back instead of leaving it invisible.
+      if (wasSwitching && !switchLandedRef.current && outgoing) {
+        gsap.killTweensOf(outgoing);
+        gsap.set(outgoing, { opacity: 1, clearProps: "transform,willChange" });
+      }
+      return;
+    }
     setIncomingTimedOut(false);
     // In a LAYOUT effect so the stand-in is on the incoming frame before it is
     // ever painted; a passive effect here would show one frame of empty box.
     setIncomingPreviewSrc(getTileImageSrc(switchingTo));
-    const outgoing = heroRef.current;
     const incoming = incomingRef.current;
+    const n = photos.length;
+    const delta = (switchingTo - displayIndex + n) % n;
+    const dir = delta === 0 || delta <= n / 2 ? 1 : -1;
+    switchStartRef.current = performance.now();
+    const instant = prefersReducedMotion();
     if (outgoing) {
       gsap.killTweensOf(outgoing);
-      gsap.set(outgoing, { opacity: 0 });
+      gsap.to(outgoing, {
+        x: -dir * SWITCH_SHIFT_PX,
+        opacity: 0,
+        duration: instant ? 0 : SWITCH_S,
+        ease: EASE_IN_OUT,
+        overwrite: "auto",
+        onStart: () => {
+          outgoing.style.willChange = "transform, opacity";
+        },
+      });
     }
     if (incoming) {
       gsap.killTweensOf(incoming);
-      gsap.set(incoming, { opacity: 1 });
+      gsap.fromTo(
+        incoming,
+        { x: dir * SWITCH_SHIFT_PX, opacity: 0, willChange: "transform, opacity" },
+        {
+          x: 0,
+          opacity: 1,
+          duration: instant ? 0 : SWITCH_S,
+          ease: EASE_IN_OUT,
+          overwrite: "auto",
+        }
+      );
     }
-  }, [switchingTo]);
+  }, [switchingTo, displayIndex, photos.length]);
 
   useLayoutEffect(() => {
     if (switchingTo === null || !incomingReady) return;
@@ -630,14 +729,18 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       land();
       return;
     }
+    // Never land before the slide has finished: a cached photo is "ready" on
+    // the first frame, and landing then would cut the move short.
+    const remaining = Math.max(0, SWITCH_S - (performance.now() - switchStartRef.current) / 1000);
     const tl = gsap.timeline({ onComplete: land });
-    tl.fromTo(img, { opacity: 0 }, { opacity: 1, duration: SWITCH_S, ease: GSAP_EASE });
+    tl.fromTo(img, { opacity: 0 }, { opacity: 1, duration: SWITCH_S, ease: EASE_OUT }, 0);
+    tl.to({}, { duration: remaining }, 0);
     return () => {
       tl.kill();
     };
   }, [switchingTo, incomingReady, reducedMotion]);
 
-  // The resting layer was faded to 0 by the crossfade above; now that it has
+  // The resting layer was slid out by the switch above; now that it has
   // re-rendered as the NEW photo it has to come back. In a layout effect so it
   // happens before paint — a passive effect here would show one frame of a
   // fully transparent hero.
@@ -645,7 +748,10 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
     if (!switchLandedRef.current) return;
     switchLandedRef.current = false;
     const el = heroRef.current;
-    if (el) gsap.set(el, { opacity: 1 });
+    if (el) {
+      gsap.killTweensOf(el);
+      gsap.set(el, { opacity: 1, clearProps: "transform,willChange" });
+    }
   }, [displayIndex]);
 
   // --- Swipe + tap ---------------------------------------------------------
@@ -762,14 +868,11 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
   // and the thumbnail strip move the hero somewhere else afterwards, and
   // without this that stays true of the ORIGINAL tile forever. Two visible
   // consequences, both of which this exists to prevent:
-  //  - the destination tile sits fully visible under the hero for the whole
-  //    close descent, so the morph reads as a duplicate rather than a return;
-  //  - the original tile is still a hole in the grid for the ~140ms between
-  //    the backdrop clearing and the morph landing, then pops back in.
+  //  - the photo's own tile sits fully visible next to its copy in the hero;
+  //  - the original tile stays a hole in the grid when the lightbox closes.
   //
   // Frozen once `isOpen` goes false: from that point the close path owns tile
-  // visibility (`morphClose` un-hides its target on the frame the hero lands,
-  // which has to be the same frame or you get a gap/double).
+  // visibility (it restores the closing tile before anything fades).
   const hiddenTileRef = useRef<number | null>(null);
   useEffect(() => {
     if (!isOpen) return;
@@ -893,8 +996,16 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
     });
   }, [activeIndex, photos.length]);
 
-  // Keep the active thumbnail visible in the single-row strip.
+  // Keep the active thumbnail visible in the single-row strip. Not on the
+  // first run: the layout effect above has already centred it, and a second
+  // `scrollIntoView` here would force a synchronous layout in the middle of the
+  // open morph for no visible effect.
+  const stripCentredRef = useRef(false);
   useEffect(() => {
+    if (!stripCentredRef.current) {
+      stripCentredRef.current = true;
+      return;
+    }
     const strip = thumbStripRef.current;
     if (!strip) return;
     const active = strip.querySelector<HTMLElement>(`[data-thumb-index="${activeIndex}"]`);
@@ -928,35 +1039,52 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       return;
     }
 
+    const caption = dialog.querySelectorAll<HTMLElement>(CAPTION_SELECTOR);
+    const controls = dialog.querySelectorAll<HTMLElement>(CONTROLS_SELECTOR);
+    const strip = dialog.querySelectorAll<HTMLElement>(STRIP_SELECTOR);
+
     gsap.set(backdrop, { opacity: 0 });
     gsap.set(chrome, { opacity: 0 });
+    gsap.set(caption, { y: LIGHTBOX.captionRise });
+    gsap.set(strip, { y: LIGHTBOX.stripRise });
     gsap.set(hero, { opacity: 0 });
 
     // One frame, so the dialog's flex layout has settled before the hero's
     // destination rect is measured. Measuring in the layout effect itself
     // would read a box that has not been sized yet.
     //
-    // One frame is enough, and deliberately still is. The rect `morphOpen`
-    // reads here is the only measurement of the destination there will ever
-    // be, so it has to be final — but everything that could still move it has
-    // already happened by now. The scroll lock is a LAYOUT effect declared
-    // below this one, so it has run (and reflowed the document) before this
-    // callback; `setPreviewSrc` above re-rendered before paint; and the
-    // dialog's height is `h-svh`, which no longer moves when the browser
-    // expands its toolbar in response to that lock. Nothing here waits on
-    // fonts: a morph only happens on a tile CLICK, by which point the page has
-    // been rendered and Switzer has long since swapped in — a deep link, which
-    // is the only open that can race font loading, has no tile and fades
-    // instead. And nothing re-measures on resize on purpose: a retarget is a
-    // moving part that has to be right in every interrupted-morph case, which
-    // is a worse trade than the bug it would cover.
+    // One frame is enough, and deliberately still is. The scroll lock is a
+    // LAYOUT effect declared below this one, so it has run (and reflowed the
+    // document) before this callback; `setPreviewSrc` above re-rendered before
+    // paint; and the dialog's height is `h-svh`, which does not move when the
+    // browser expands its toolbar. The morph itself is transform-only on a
+    // hero that never leaves flow, so even a later layout shift cannot strand
+    // it on a stale rect.
     const raf = requestAnimationFrame(() => {
-      gsap.to(backdrop, { opacity: 1, duration: BACKDROP_IN_S, ease: GSAP_EASE });
-      gsap.to(chrome, {
+      // The grid fading out in the reference is the backdrop fading in here:
+      // same curve, same beat, and no tile is ever touched.
+      gsap.to(backdrop, { opacity: 1, duration: LIGHTBOX.backdropDur, ease: EASE_OUT });
+      gsap.to(caption, {
         opacity: 1,
-        duration: CHROME_IN_S,
-        delay: CHROME_IN_DELAY_S,
-        ease: GSAP_EASE,
+        y: 0,
+        duration: LIGHTBOX.captionDur,
+        delay: LIGHTBOX.captionDelay,
+        ease: EASE_OUT,
+        clearProps: "transform",
+      });
+      gsap.to(controls, {
+        opacity: 1,
+        duration: LIGHTBOX.controlsDur,
+        delay: LIGHTBOX.controlsDelay,
+        ease: EASE_OUT,
+      });
+      gsap.to(strip, {
+        opacity: 1,
+        y: 0,
+        duration: LIGHTBOX.stripDur,
+        delay: LIGHTBOX.stripDelay,
+        ease: EASE_OUT,
+        clearProps: "transform",
       });
 
       if (openedFromClickRef.current && morphOpen(hero, openIndex)) return;
@@ -964,7 +1092,12 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       // No tile to morph from — deep link, or a photo the grid hasn't
       // rendered. Fade the hero up in place instead.
       setTileHidden(openIndex, true);
-      gsap.to(hero, { opacity: 1, duration: HERO_FADE_S, ease: GSAP_EASE });
+      gsap.to(hero, {
+        opacity: 1,
+        duration: HERO_FADE_S,
+        delay: LIGHTBOX.heroDelay,
+        ease: EASE_OUT,
+      });
     });
 
     return () => cancelAnimationFrame(raf);
@@ -992,50 +1125,25 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       return;
     }
 
-    if (dialog) {
-      gsap.to(dialog.querySelectorAll<HTMLElement>(CHROME_SELECTOR), {
-        opacity: 0,
-        duration: CHROME_OUT_S,
-        ease: "power2.in",
-        overwrite: true,
-      });
-    }
-    if (backdrop) {
-      // The grid is revealed by the backdrop LEAVING, not by tweening tiles
-      // back in. Nothing about the grid's own opacity is touched, so there is
-      // no half-finished tile restore to get stranded.
-      //
-      // Delayed by exactly the chrome's own fade so the two never overlap.
-      // Run together — as they did — and the grid is already showing through
-      // the thinning backdrop while the caption is still half visible, so the
-      // photo's description and place read as printed over the page behind
-      // them. The text has to be gone before anything appears underneath it.
-      //
-      // Still lands before the close morph does (CHROME_OUT_S +
-      // BACKDROP_OUT_S is under `morphClose`'s own duration), so this delay
-      // cannot leave the backdrop mid-fade when the overlay unmounts.
-      gsap.to(backdrop, {
-        opacity: 0,
-        duration: BACKDROP_OUT_S,
-        delay: CHROME_OUT_S,
-        ease: GSAP_EASE,
-        overwrite: true,
-      });
-    }
-
-    const morph = openedFromClickRef.current ? morphClose(hero, closingIndex) : null;
-    if (morph) {
-      morph.finished.then(() => onClosed(session));
-      return;
-    }
-
-    // Same delay as the backdrop, for the same reason: the caption must be
-    // gone before the photo starts going too.
-    gsap.to(hero, {
+    // Reference close: hero, caption, strip and controls all fade out together
+    // over the same beat, and the backdrop goes with them to bring the grid
+    // back. The hero does not travel back into its tile.
+    //
+    // The tile it was standing in for is restored up front (the opaque
+    // backdrop is still covering the grid), so the grid is whole by the time
+    // anything is see-through and there is no pop at the end. Tweens already
+    // in flight (an interrupted open) are killed first so nothing fights the
+    // fade; they are left at whatever value they had reached.
+    const fading: Element[] = [hero];
+    if (backdrop) fading.push(backdrop);
+    if (incomingRef.current) fading.push(incomingRef.current);
+    if (dialog) fading.push(...dialog.querySelectorAll(CHROME_SELECTOR));
+    setTileHidden(closingIndex, false);
+    gsap.killTweensOf(fading);
+    gsap.to(fading, {
       opacity: 0,
-      duration: HERO_FADE_S,
-      delay: CHROME_OUT_S,
-      ease: GSAP_EASE,
+      duration: LIGHTBOX.closeDur,
+      ease: EASE_STANDARD,
       overwrite: true,
       onComplete: () => {
         revealAllTiles();
@@ -1062,7 +1170,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
   // Disarmed the moment closing starts. The provider restores focus to the
   // originating grid tile as soon as the route closes, so from then on
   // `container.contains(activeElement)` is false — and a Tab press during the
-  // 440ms close morph would hit the branch below and pull focus back INTO a
+  // 0.4s close fade would hit the branch below and pull focus back INTO a
   // dialog that is fading out and about to unmount, stranding focus on
   // <body>. Escape and the arrows are pointless during a close for the same
   // reason: the route is already gone.
@@ -1294,9 +1402,8 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
   // hero viewport below is `flex-1` in this column, `.lightbox-hero-frame`
   // sizes itself from `100cqh` of that viewport, and the frame is centred in
   // it. `morphOpen` measures that destination rect ONCE, in a rAF right after
-  // mount, and then tweens a `position: fixed` clone to it for 520ms. So any
-  // change to this height mid-morph means the hero lands on a stale rect and
-  // snaps to the real one when `unpin` puts it back in its CSS box.
+  // mount, and derives the start scale/offset from it. So a change to this
+  // height mid-morph would start the hero from a slightly wrong offset.
   //
   // This was `100dvh`, which changes exactly then. The scroll lock below sets
   // `body { position: fixed }`, the page stops being scrollable, and iOS
@@ -1314,7 +1421,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
   // steady state the lock forces us into anyway — and it is defined never to
   // change as browser chrome shows or hides. So the destination rect measured
   // in that first rAF is the rect the hero lands in, whatever the toolbar does
-  // during the 520ms. Desktop is unaffected: with no dynamic chrome, `svh`,
+  // during the morph. Desktop is unaffected: with no dynamic chrome, `svh`,
   // `dvh` and `vh` are the same number.
   //
   // `pt-[env(safe-area-inset-top,0px)]` stays and does NOT double-count against
@@ -1361,16 +1468,16 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
         <SiteHeader chrome className="shrink-0" hideNav />
 
         <div className="flex min-h-0 w-full flex-1 flex-col items-center">
-          <div
-            data-lb-chrome
-            className="grid w-full shrink-0 grid-cols-[1fr_auto_1fr] items-center pt-[26px]"
-          >
+          <div className="grid w-full shrink-0 grid-cols-[1fr_auto_1fr] items-center pt-[26px]">
             <div aria-hidden="true" />
-            <div className="flex flex-wrap justify-center gap-2 text-center">
+            <div
+              data-lb-chrome="caption"
+              className="flex flex-wrap justify-center gap-2 text-center"
+            >
               <span>{current.description ? <p>&ldquo;{current.description}&rdquo; </p> : null}</span>
               <span>{placeYear ? <p>{placeYear}</p> : null}</span>
             </div>
-            <div className="hidden justify-end lg:flex">
+            <div data-lb-chrome="controls" className="hidden justify-end lg:flex">
               <PillButton as="button" onClick={close}>
                 Close
               </PillButton>
@@ -1386,7 +1493,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
             style={{ touchAction: "pan-y pinch-zoom" }}
             className="lightbox-hero-viewport relative mt-[26px] flex min-h-0 w-full flex-1 items-center justify-center">
             <button
-              data-lb-chrome
+              data-lb-chrome="controls"
               type="button"
               onClick={goPrev}
               aria-label="Previous photo"
@@ -1493,7 +1600,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
             ) : null}
 
             <button
-              data-lb-chrome
+              data-lb-chrome="controls"
               type="button"
               onClick={goNext}
               aria-label="Next photo"
@@ -1503,16 +1610,13 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
             </button>
           </div>
 
-          <p
-            data-lb-chrome
-            className="mt-8 shrink-0 text-center tabular-nums"
-            aria-label={`Photo ${activeIndex + 1} of ${photos.length}`}
-          >
-            {counterLabel}
-          </p>
+          <LightboxCounter
+            label={counterLabel}
+            ariaLabel={`Photo ${activeIndex + 1} of ${photos.length}`}
+          />
 
           <div
-            data-lb-chrome
+            data-lb-chrome="strip"
             ref={thumbStripRef}
             role="group"
             aria-label="Photo thumbnails"
@@ -1547,7 +1651,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
           </div>
 
           <div
-            data-lb-chrome
+            data-lb-chrome="controls"
             className="mt-4 mb-3 flex shrink-0 justify-center pb-[env(safe-area-inset-bottom,0px)] lg:hidden"
           >
             <PillButton as="button" onClick={close}>

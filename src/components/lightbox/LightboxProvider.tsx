@@ -86,7 +86,7 @@ export interface LightboxProviderProps {
 
 /**
  * Mounts the lightbox overlay + context around a page's photo grid.
- * Open/close uses a GSAP FLIP morph from the clicked tile (see
+ * Open/close grows the hero out of the clicked tile with a GSAP transform morph (see
  * `lightboxMorph.ts`). Grid tiles stay plain DOM — no shared layoutIds.
  *
  * `useSearchParams` (used internally by `useLightboxRoute` for the
@@ -104,13 +104,16 @@ export default function LightboxProvider({ photos, children }: LightboxProviderP
 
 function LightboxRouteBridge({ photos, children }: LightboxProviderProps) {
   const route = useLightboxRoute(photos.length);
+  // Destructured so the callbacks below depend on the stable members they
+  // actually call, not on the `route` object (a new identity every render).
+  const { isOpen, index, open: routeOpen, close: routeClose, goTo: routeGoTo } = route;
   const photosLength = photos.length;
   const [morphFromClick, setMorphFromClick] = useState(false);
 
   // The element that had focus at the moment `open()` was called (i.e. the
   // grid tile that was clicked) — restored on close, per spec's a11y note.
   const originRef = useRef<HTMLElement | null>(null);
-  const wasOpenRef = useRef(route.isOpen);
+  const wasOpenRef = useRef(isOpen);
 
   const open = useCallback(
     (i: number) => {
@@ -118,50 +121,50 @@ function LightboxRouteBridge({ photos, children }: LightboxProviderProps) {
       if (typeof document !== "undefined") {
         originRef.current = (document.activeElement as HTMLElement) ?? null;
       }
-      route.open(i);
+      routeOpen(i);
     },
-    [route.open]
+    [routeOpen]
   );
 
   useEffect(() => {
-    if (!route.isOpen) {
+    if (!isOpen) {
       setMorphFromClick(false);
     }
-  }, [route.isOpen]);
+  }, [isOpen]);
 
   const next = useCallback(() => {
-    if (!route.isOpen || photosLength === 0) return;
-    route.goTo((route.index + 1) % photosLength);
-  }, [route.goTo, route.isOpen, route.index, photosLength]);
+    if (!isOpen || photosLength === 0) return;
+    routeGoTo((index + 1) % photosLength);
+  }, [routeGoTo, isOpen, index, photosLength]);
 
   const prev = useCallback(() => {
-    if (!route.isOpen || photosLength === 0) return;
-    route.goTo((route.index - 1 + photosLength) % photosLength);
-  }, [route.goTo, route.isOpen, route.index, photosLength]);
+    if (!isOpen || photosLength === 0) return;
+    routeGoTo((index - 1 + photosLength) % photosLength);
+  }, [routeGoTo, isOpen, index, photosLength]);
 
   // Restore focus to the originating tile once the lightbox closes, no
   // matter how it closed (Close button, Esc, or the browser Back button).
   useEffect(() => {
-    if (wasOpenRef.current && !route.isOpen) {
+    if (wasOpenRef.current && !isOpen) {
       originRef.current?.focus?.();
       originRef.current = null;
     }
-    wasOpenRef.current = route.isOpen;
-  }, [route.isOpen]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
 
   const value = useMemo<LightboxContextValue>(
     () => ({
       photos,
-      isOpen: route.isOpen,
-      index: route.index,
+      isOpen,
+      index,
       morphFromClick,
       open,
-      close: route.close,
+      close: routeClose,
       next,
       prev,
-      goTo: route.goTo,
+      goTo: routeGoTo,
     }),
-    [photos, route.isOpen, route.index, morphFromClick, open, route.close, next, prev, route.goTo]
+    [photos, isOpen, index, morphFromClick, open, routeClose, next, prev, routeGoTo]
   );
 
   return (
