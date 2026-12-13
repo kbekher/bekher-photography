@@ -6,7 +6,8 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "blur": "node scripts/generate-blur.mjs"
   },
   "dependencies": {
     "gsap": "^3.15.0",
@@ -24,6 +25,7 @@
     "@types/react-dom": "19",
     "eslint": "9",
     "eslint-config-next": "15.2.6",
+    "sharp": "^0.35.6",
     "tailwindcss": "4",
     "typescript": "5"
   }
