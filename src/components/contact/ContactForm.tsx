@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { sendInquiry } from "@/app/about/actions";
 import {
@@ -12,6 +12,7 @@ import {
 import PillButton from "@/components/ui/PillButton";
 
 const INITIAL: ContactState = { status: "idle" };
+const SUCCESS_VISIBLE_MS = 10_000;
 
 // 16px on mobile stops iOS Safari zooming on focus; inherits the site's body
 // size from `sm` up. Underline only, light at rest, slightly darker on focus.
@@ -48,13 +49,19 @@ export default function ContactForm() {
     if (stampRef.current) stampRef.current.value = String(Date.now());
   }, [state]);
 
-  if (state.status === "success") {
-    return (
-      <p role="status" className="mt-8 text-center">
-        Thank you. Your message has been sent, and I will reply soon.
-      </p>
-    );
-  }
+  const formRef = useRef<HTMLFormElement>(null);
+  // The success note shows under the Send button and goes away after 10s.
+  // Keyed on the state object, so a second send starts a fresh 10s.
+  const [dismissed, setDismissed] = useState<ContactState | null>(null);
+  const showSuccess = state.status === "success" && dismissed !== state;
+  useEffect(() => {
+    if (state.status !== "success") return;
+    // React already resets the form after the action; this also clears a
+    // chip or text restored from an earlier error state.
+    formRef.current?.reset();
+    const t = window.setTimeout(() => setDismissed(state), SUCCESS_VISIBLE_MS);
+    return () => window.clearTimeout(t);
+  }, [state]);
 
   const errors = state.errors ?? {};
   const v = state.values;
@@ -64,7 +71,7 @@ export default function ContactForm() {
   });
 
   return (
-    <form action={action} noValidate className="mt-16 flex w-full flex-col gap-24 text-left">
+    <form ref={formRef} action={action} noValidate className="mt-16 flex w-full flex-col gap-24 text-left">
       <div>
         <div className="flex flex-wrap items-baseline gap-x-4">
           <label htmlFor="contact-name">Hi, I&rsquo;m</label>
@@ -163,6 +170,9 @@ export default function ContactForm() {
         </p>
         <SubmitButton />
       </div>
+      <p role="status" className="-mt-16 min-h-[1lh] text-right">
+        {showSuccess ? "Thank you. Your message has been sent, and I will reply soon." : ""}
+      </p>
     </form>
   );
 }
