@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, type ReactNode } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { sendInquiry } from "@/app/about/actions";
 import {
@@ -13,45 +13,28 @@ import PillButton from "@/components/ui/PillButton";
 
 const INITIAL: ContactState = { status: "idle" };
 
-// 16px on mobile stops iOS Safari zooming on focus; back to the site's 15px
-// from `sm` up.
+// 16px on mobile stops iOS Safari zooming on focus; inherits the site's body
+// size from `sm` up. Underline only, light at rest, slightly darker on focus.
 const FIELD =
-  "block w-full rounded-none border-0 border-b border-fg bg-transparent px-0 py-[6px] text-left " +
-  "text-[16px] sm:text-[15px] focus:outline-none focus-visible:outline-none " +
-  "focus:border-b-2 aria-[invalid=true]:border-b-2";
+  "block w-full min-w-0 rounded-none border-0 border-b border-fg/15 bg-transparent px-0 py-[6px] text-left " +
+  "text-[16px] sm:text-[length:inherit] placeholder:text-fg/40 transition-colors duration-150 " +
+  "focus:outline-none focus-visible:outline-none focus:border-fg/50 aria-[invalid=true]:border-fg/50";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
   return (
-    <PillButton as="button" type="submit" disabled={pending} className="mt-8 self-center">
+    <PillButton as="button" type="submit" disabled={pending} className="self-end">
       {pending ? "Sending…" : "Send"}
     </PillButton>
   );
 }
 
-function Field({
-  id,
-  label,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  error?: string;
-  children: ReactNode;
-}) {
+function FieldError({ id, error }: { id: string; error?: string }) {
+  if (!error) return null;
   return (
-    <div className="mt-8 text-left">
-      <label htmlFor={id} className="block">
-        {label}
-      </label>
-      {children}
-      {error && (
-        <p id={`${id}-error`} className="mt-4">
-          {error}
-        </p>
-      )}
-    </div>
+    <p id={id} className="mt-4">
+      {error}
+    </p>
   );
 }
 
@@ -81,64 +64,95 @@ export default function ContactForm() {
   });
 
   return (
-    <form action={action} noValidate className="mt-8 flex w-full flex-col">
-      <Field id="contact-name" label="Name" error={errors.name}>
-        <input
-          id="contact-name"
-          name="name"
-          type="text"
-          autoComplete="name"
-          required
-          maxLength={LIMITS.name}
-          defaultValue={v?.name}
-          className={FIELD}
-          {...ariaFor("name")}
-        />
-      </Field>
-      <Field id="contact-email" label="Email" error={errors.email}>
-        <input
-          id="contact-email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          maxLength={LIMITS.email}
-          defaultValue={v?.email}
-          className={FIELD}
-          {...ariaFor("email")}
-        />
-      </Field>
-      <Field id="contact-type" label="Inquiry type" error={errors.type}>
-        <select
-          id="contact-type"
-          name="type"
-          required
-          defaultValue={v?.type ?? ""}
-          className={`${FIELD} cursor-pointer`}
-          {...ariaFor("type")}
+    <form action={action} noValidate className="mt-8 flex w-full flex-col gap-8 text-left">
+      <div>
+        <div className="flex flex-wrap items-baseline gap-x-4">
+          <label htmlFor="contact-name">Hi, I&rsquo;m</label>
+          <input
+            id="contact-name"
+            name="name"
+            type="text"
+            autoComplete="name"
+            required
+            maxLength={LIMITS.name}
+            defaultValue={v?.name}
+            placeholder="your name"
+            className={`${FIELD} min-w-[180px] flex-1`}
+            {...ariaFor("name")}
+          />
+        </div>
+        <FieldError id="contact-name-error" error={errors.name} />
+      </div>
+
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className="mb-4 p-0">I&rsquo;m looking for help with:</legend>
+        <div
+          role="radiogroup"
+          aria-invalid={errors.type ? true : undefined}
+          aria-describedby={errors.type ? "contact-type-error" : undefined}
+          className="flex flex-wrap gap-4"
         >
-          <option value="" disabled>
-            Select
-          </option>
           {INQUIRY_TYPES.map((t) => (
-            <option key={t} value={t}>
+            <label
+              key={t}
+              className="inline-flex h-[31px] cursor-pointer items-center gap-4 rounded-pill px-8 py-[6px] transition-colors duration-150 ease-out hover:bg-surface-hover has-[:checked]:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg/50"
+            >
+              <input
+                type="radio"
+                name="type"
+                value={t}
+                required
+                defaultChecked={v?.type === t}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden="true"
+                className="size-[8px] shrink-0 rounded-full border border-fg/40 transition-colors duration-150 peer-checked:border-fg peer-checked:bg-fg"
+              />
               {t}
-            </option>
+            </label>
           ))}
-        </select>
-      </Field>
-      <Field id="contact-message" label="Message" error={errors.message}>
+        </div>
+        <FieldError id="contact-type-error" error={errors.type} />
+      </fieldset>
+
+      <div>
+        <div className="flex flex-wrap items-baseline gap-x-4">
+          <label htmlFor="contact-email">Feel free to reach me at:</label>
+          <input
+            id="contact-email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={LIMITS.email}
+            defaultValue={v?.email}
+            placeholder="your email address"
+            className={`${FIELD} min-w-[180px] flex-1`}
+            {...ariaFor("email")}
+          />
+        </div>
+        <p className="mt-4">and let&rsquo;s talk.</p>
+        <FieldError id="contact-email-error" error={errors.email} />
+      </div>
+
+      <div>
+        <label htmlFor="contact-message" className="block">
+          I&rsquo;d like to share more about my project:
+        </label>
         <textarea
           id="contact-message"
           name="message"
-          rows={5}
+          rows={4}
           required
           maxLength={LIMITS.message}
           defaultValue={v?.message}
-          className={`${FIELD} resize-y`}
+          placeholder="tell me about your project"
+          className={`${FIELD} mt-4 resize-none`}
           {...ariaFor("message")}
         />
-      </Field>
+        <FieldError id="contact-message-error" error={errors.message} />
+      </div>
 
       {/* Honeypot: off-screen, unfocusable, hidden from assistive tech. */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
@@ -147,7 +161,7 @@ export default function ContactForm() {
       </div>
       <input ref={stampRef} type="hidden" name="rendered_at" defaultValue="" />
 
-      <p aria-live="polite" className="mt-8 min-h-[19px] text-center">
+      <p aria-live="polite" className="min-h-[19px]">
         {state.status === "error" ? state.message : ""}
       </p>
       <SubmitButton />
