@@ -14,7 +14,7 @@ const srcs = [...new Set([...data.matchAll(/src:\s*"([^"]+)"/g)].map((m) => m[1]
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function blurFor(src) {
-  const url = `${BASE}/${src}?w=48&q=50&f=webp`;
+  const url = `${BASE}/${src}?w=48&q=75&f=webp`;
   for (let i = 0; i < MAX_TRIES; i++) {
     const res = await fetch(url);
     if (res.ok) {
