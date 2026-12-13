@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   memo,
 } from "react";
+import { blurUrl } from "@/utils/blur";
 import Image from "next/image";
 import gsap from "gsap";
 import PillButton from "@/components/ui/PillButton";
@@ -587,6 +588,18 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
   // resets the resting layer's tweened opacity can tell a completed switch
   // apart from the initial mount (whose opacity belongs to the open sequence).
   const switchLandedRef = useRef(false);
+  /** Set the moment a close starts. A switch that lands after that, or a
+   *  touch that ends, must not touch the hero: either would kill the close
+   *  animation and leave the photo stuck over the grid. */
+  const closingRef = useRef(false);
+  const switchingRef = useRef<number | null>(null);
+  switchingRef.current = switchingTo;
+  /** The best instant stand-in for photo `i`: its grid tile's cached image,
+   *  else its blur placeholder (so a far jump never shows a blank box). */
+  const standInFor = useCallback(
+    (i: number) => getTileImageSrc(i) ?? (photos[i] ? blurUrl(photos[i].src) : null),
+    [photos]
+  );
 
   const goNext = useCallback(() => next(), [next]);
   const goPrev = useCallback(() => prev(), [prev]);
@@ -700,7 +713,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
     setIncomingTimedOut(false);
     // In a LAYOUT effect so the stand-in is on the incoming frame before it is
     // ever painted; a passive effect here would show one frame of empty box.
-    setIncomingPreviewSrc(getTileImageSrc(switchingTo));
+    setIncomingPreviewSrc(standInFor(switchingTo));
     const incoming = incomingRef.current;
     const n = photos.length;
     const delta = (switchingTo - displayIndex + n) % n;
@@ -734,18 +747,19 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
         }
       );
     }
-  }, [switchingTo, displayIndex, photos.length]);
+  }, [switchingTo, displayIndex, photos.length, standInFor]);
 
   useLayoutEffect(() => {
     if (switchingTo === null || !incomingReady) return;
     const incoming = incomingRef.current;
     const land = () => {
+      if (closingRef.current) return;
       switchLandedRef.current = true;
       // The stand-in moves down with the photo, so the resting layer has
       // something under it if this switch landed on the timeout rather than on
       // a load. Re-read from the grid rather than carried over from
       // `incomingPreviewSrc`, which is only as fresh as the last render.
-      setPreviewSrc(getTileImageSrc(switchingTo));
+      setPreviewSrc(standInFor(switchingTo));
       setDisplayIndex(switchingTo);
     };
     if (!incoming || reducedMotion) {
@@ -766,14 +780,14 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
     return () => {
       tl.kill();
     };
-  }, [switchingTo, incomingReady, reducedMotion]);
+  }, [switchingTo, incomingReady, reducedMotion, standInFor]);
 
   // The resting layer was slid out by the switch above; now that it has
   // re-rendered as the NEW photo it has to come back. In a layout effect so it
   // happens before paint — a passive effect here would show one frame of a
   // fully transparent hero.
   useLayoutEffect(() => {
-    if (!switchLandedRef.current) return;
+    if (!switchLandedRef.current || closingRef.current) return;
     switchLandedRef.current = false;
     const el = heroRef.current;
     if (el) {
@@ -827,6 +841,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       gsap.set(dismissTargets(), { opacity: 1 - Math.min(1, p * 2.5) });
     };
     const cancelDismiss = () => {
+      if (closingRef.current) return;
       const hero = heroRef.current;
       if (hero) {
         gsap.to(hero, {
@@ -1109,7 +1124,13 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
     // already carries the tile's image. Deferred by one frame it would instead
     // be the first frame of the morph that is empty — the exact hole this
     // stand-in exists to fill.
-    if (openedFromClickRef.current) setPreviewSrc(getTileImageSrc(openIndex));
+    setPreviewSrc(
+      openedFromClickRef.current
+        ? standInFor(openIndex)
+        : photos[openIndex]
+          ? blurUrl(photos[openIndex].src)
+          : null
+    );
 
     // Read synchronously, not from `useReducedMotion()`. This effect is
     // mount-only and the hook resolves one commit later, so branching on its
@@ -1184,6 +1205,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
 
     return () => cancelAnimationFrame(raf);
     // Mount-only: this IS the open sequence, and nothing may restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // --- Close ---------------------------------------------------------------
@@ -1193,6 +1215,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       return;
     }
     wasOpenRef.current = isOpen;
+    closingRef.current = true;
     setIsClosing(true);
 
     const hero = heroRef.current;
@@ -1228,9 +1251,24 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       });
     }
 
-    const morph = openedFromClickRef.current ? morphClose(hero, closingIndex) : null;
+    // Safety net: whatever interrupts the animation, the overlay always goes
+    // away and the grid is always whole again.
+    const fallback = window.setTimeout(() => {
+      revealAllTiles();
+      onClosed(session);
+    }, (CHROME_OUT_S + LIGHTBOX.closeDur + 0.6) * 1000);
+    const done = () => {
+      window.clearTimeout(fallback);
+      onClosed(session);
+    };
+
+    // Mid-switch the resting layer is sliding out and shows a different photo
+    // than the one the URL (and so the target tile) points at: fade instead.
+    const midSwitch = switchingRef.current !== null;
+    const morph =
+      openedFromClickRef.current && !midSwitch ? morphClose(hero, closingIndex) : null;
     if (morph) {
-      morph.finished.then(() => onClosed(session));
+      morph.finished.then(done);
       return;
     }
 
@@ -1244,7 +1282,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       overwrite: true,
       onComplete: () => {
         revealAllTiles();
-        onClosed(session);
+        done();
       },
     });
   }, [isOpen, onClosed, session, reducedMotion, lastOpen.index]);

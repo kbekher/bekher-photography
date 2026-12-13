@@ -199,6 +199,12 @@ export function morphClose(hero: HTMLElement, index: number): MorphResult | null
           gsap.set(hero, { opacity: 0, willChange: "auto" });
           resolve();
         },
+        // Killed by something else: still finish the close, never hang.
+        onInterrupt: () => {
+          setTileHidden(index, false);
+          gsap.set(hero, { opacity: 0, willChange: "auto" });
+          resolve();
+        },
       }
     );
   });
