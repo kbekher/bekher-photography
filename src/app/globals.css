@@ -123,6 +123,16 @@ html[data-intro="play"] .intro-overlay {
   display: block;
 }
 
+/* No scrolling while the sheet is up: the deal measures tile positions at
+ * t=0. Released with the attribute when the sheet has dissolved (~3.5s), or by
+ * the head script's dead-man's switch. `scrollbar-gutter: stable` on html
+ * keeps this from shifting the layout. */
+html[data-intro="play"],
+html[data-intro="play"] body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 /* Hidden resting state for the `Reveal` primitive
  * (src/components/ui/Reveal.tsx), which fades + rises its element into place
  * with GSAP on mount. The hidden state lives here, as a static class in the
