@@ -41,8 +41,8 @@ export async function sendInquiry(
   }
   const { name, email, type, message } = result.values;
 
-  // Same setup as in-next-app: Hostinger SMTP, only EMAIL_USER / EMAIL_PASS
-  // in the environment. Inquiries are delivered to that same mailbox.
+  // Gmail SMTP: EMAIL_USER is the Gmail address, EMAIL_PASS a Google App
+  // Password (not the account password). Inquiries go to that same mailbox.
   const { EMAIL_USER, EMAIL_PASS } = process.env;
   if (!EMAIL_USER || !EMAIL_PASS) {
     console.error("[contact] Missing EMAIL_USER or EMAIL_PASS env var.");
@@ -51,7 +51,7 @@ export async function sendInquiry(
 
   try {
     const transporter = nodemailer.createTransport({
-      host: "smtp.hostinger.com",
+      host: "smtp.gmail.com",
       port: 465,
       secure: true,
       auth: { user: EMAIL_USER, pass: EMAIL_PASS },
