@@ -95,7 +95,7 @@ export default function ContactForm() {
           {INQUIRY_TYPES.map((t) => (
             <label
               key={t}
-              className="inline-flex h-[31px] cursor-pointer items-center gap-4 rounded-pill px-8 py-[6px] transition-colors duration-150 ease-out hover:bg-surface-hover has-[:checked]:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg/50"
+              className="inline-flex h-[31px] cursor-pointer items-center rounded-pill px-8 py-[6px] transition-colors duration-150 ease-out hover:bg-surface-hover has-[:checked]:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg/50"
             >
               <input
                 type="radio"
@@ -103,11 +103,7 @@ export default function ContactForm() {
                 value={t}
                 required
                 defaultChecked={v?.type === t}
-                className="peer sr-only"
-              />
-              <span
-                aria-hidden="true"
-                className="size-[8px] shrink-0 rounded-full border border-fg/40 transition-colors duration-150 peer-checked:border-fg peer-checked:bg-fg"
+                className="sr-only"
               />
               {t}
             </label>
