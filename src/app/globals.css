@@ -130,12 +130,23 @@ html[data-intro="play"] .intro-overlay {
 
 /* No scrolling while the sheet is up: the deal measures tile positions at
  * t=0. Released with the attribute when the sheet has dissolved (~3.5s), or by
- * the head script's dead-man's switch. `scrollbar-gutter: stable` on html
- * keeps this from shifting the layout. */
-html[data-intro="play"],
-html[data-intro="play"] body {
-  overflow: hidden;
+ * the head script's dead-man's switch.
+ *
+ * Same lock as the lightbox, and for the same reason: `overflow: hidden` on
+ * the viewport drops its scrollbar, the page gets a scrollbar's width wider
+ * and everything centred jumps sideways when the lock is released. Keeping
+ * <html> at `overflow-y: scroll` holds the scrollbar track in place, and
+ * pinning <body> (the page is at the top during the intro) leaves nothing to
+ * scroll, so the layout is identical before and after. */
+html[data-intro="play"] {
+  overflow-y: scroll;
   overscroll-behavior: none;
+}
+html[data-intro="play"] body {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
 }
 
 /* Hidden resting state for the `Reveal` primitive
