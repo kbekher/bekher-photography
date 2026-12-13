@@ -41,28 +41,26 @@ export async function sendInquiry(
   }
   const { name, email, type, message } = result.values;
 
-  const { SMTP_USER, SMTP_PASS, CONTACT_TO } = process.env;
-  const host = process.env.SMTP_HOST || "smtp.hostinger.com";
-  const port = Number(process.env.SMTP_PORT) || 465;
-  const from = process.env.CONTACT_FROM || SMTP_USER;
-
-  if (!SMTP_USER || !SMTP_PASS || !CONTACT_TO || !from) {
-    console.error("[contact] Missing SMTP_USER, SMTP_PASS or CONTACT_TO env var.");
+  // Same setup as in-next-app: Hostinger SMTP, only EMAIL_USER / EMAIL_PASS
+  // in the environment. Inquiries are delivered to that same mailbox.
+  const { EMAIL_USER, EMAIL_PASS } = process.env;
+  if (!EMAIL_USER || !EMAIL_PASS) {
+    console.error("[contact] Missing EMAIL_USER or EMAIL_PASS env var.");
     return { status: "error", message: GENERIC_FAILURE, values: result.values };
   }
 
   try {
     const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: { user: SMTP_USER, pass: SMTP_PASS },
+      host: "smtp.hostinger.com",
+      port: 465,
+      secure: true,
+      auth: { user: EMAIL_USER, pass: EMAIL_PASS },
     });
 
     await transporter.sendMail({
-      from: `"${singleLine(name).replace(/["\\]/g, "")}" <${from}>`,
+      from: `"${singleLine(name).replace(/["\\]/g, "")}" <${EMAIL_USER}>`,
       replyTo: email,
-      to: CONTACT_TO,
+      to: EMAIL_USER,
       subject: singleLine(`Work inquiry — ${type} — ${name}`),
       text: `Name: ${name}\nEmail: ${email}\nType: ${type}\n\n${message}`,
       html:
