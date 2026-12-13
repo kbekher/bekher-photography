@@ -160,45 +160,6 @@ export const LIGHTBOX = {
 
 // --- Index page (/collections; seconds, t0 = page mount) --------------------
 
-export const INDEX = {
-  /** Every name fades in over this (EASE_OUT). */
-  nameFadeDur: 0.4,
-  /** First name: rises from `firstRiseY` into the top slot (EASE_IN_OUT). */
-  firstRiseDelay: 0.69,
-  firstRiseDur: 0.61,
-  firstRiseY: 90.235,
-  /** Names 1..n unfold downward into their slots (EASE_OUT), one after the
-   *  next; name k starts `k * unfoldPerRow` px above its slot. */
-  othersStart: 1.25,
-  othersStagger: 0.05,
-  othersDur: 0.6,
-  unfoldPerRow: 18.92,
-  /** Thumbs fade 0 -> thumbRestOpacity (EASE_OUT), thumb k at delay + k*step. */
-  thumbDelay: 1.8,
-  thumbStep: 0.04,
-  thumbDur: 0.5,
-  thumbRestOpacity: 0.2,
-  /** The page footer fades in with the first thumb (EASE_STANDARD). */
-  footerDelay: 1.8,
-  footerDur: 0.5,
-  /** Hover: the row's thumb scales up and the others make room (EASE_OUT). */
-  hoverDur: 0.3,
-  hoverFadeDur: 0.01,
-  hoverScaleVertical: 2.909091,
-  hoverScaleHorizontal: 2.555556,
-  /** Neighbours shift up/down by this, and every thumb shifts right by
-   *  `shiftX`, depending on whether the hovered thumb is vertical/horizontal. */
-  shiftYVertical: 14.554,
-  shiftYHorizontal: 9.218,
-  shiftXVertical: 6.792,
-  shiftXHorizontal: 13.584,
-  /** Leave: the thumb scales back over hoverDur, then dims (ease-out). */
-  leaveFadeDelay: 0.29,
-  leaveFadeDur: 0.13,
-  /** Hovered-row pill background fade (EASE_STANDARD). */
-  pillDur: 0.12,
-} as const;
-
 /** CSS spellings of the curves above, for Reveal's CSS animation. */
 export const CSS_EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 export const CSS_EASE_STANDARD = "cubic-bezier(0.5, 0, 0.5, 1)";

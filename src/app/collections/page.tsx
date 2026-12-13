@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import PageShell from "@/components/ui/PageShell";
 import IndexList from "@/components/IndexList";
-import { INDEX } from "@/components/intro/introTimings";
 
 // Names the five collections rather than saying they exist. "Browse Kristina
 // Bekher's film photography collections" matched nothing a person would type;
@@ -28,7 +27,7 @@ export const metadata: Metadata = {
 
 export default function IndexPage() {
   return (
-    <PageShell footerFade={{ delay: INDEX.footerDelay, duration: INDEX.footerDur }}>
+    <PageShell>
       {/* The design shows no visible page title, but every route still needs
           an h1 so screen-reader users get a valid heading hierarchy. */}
       <h1 className="sr-only">Index — photography collections</h1>
