@@ -11,3 +11,9 @@ export function blurStyle(src: string): CSSProperties | undefined {
     backgroundPosition: "center",
   };
 }
+
+/** The photo's blurred placeholder as a data URL, or null if it has none. */
+export function blurUrl(src: string): string | null {
+  const b64 = blurData[src];
+  return b64 ? `data:image/webp;base64,${b64}` : null;
+}
