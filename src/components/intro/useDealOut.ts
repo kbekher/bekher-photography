@@ -10,6 +10,7 @@ import {
   EASE_OUT,
   HOME_DEAL,
   MAX_DEAL_TILES,
+  MIN_DEAL_TILES,
   type DealTimes,
 } from "./introTimings";
 
@@ -25,7 +26,7 @@ export interface Deal {
 /**
  * Pose every on-screen tile for the deal: all stacked at viewport centre and
  * fully hidden (visibility hidden, so nothing can show before its own flight).
- * Tiles below the fold are left at rest. Reads are batched before writes.
+ * Tiles below the fold are left at rest, except the first MIN_DEAL_TILES. Reads are batched before writes.
  * Returns null if there is no cover tile.
  */
 export function prepareDeal(container: HTMLElement): Deal | null {
@@ -43,7 +44,9 @@ export function prepareDeal(container: HTMLElement): Deal | null {
   const dealt: Array<{ el: HTMLElement; dx: number; dy: number }> = [];
   tiles.forEach((el, i) => {
     const r = rects[i];
-    if (r.bottom <= 0 || r.top >= vh || r.width === 0) return;
+    if (r.width === 0) return;
+    const onScreen = r.bottom > 0 && r.top < vh;
+    if (!onScreen && Number(el.dataset.index) >= MIN_DEAL_TILES) return;
     dealt.push({
       el,
       dx: vw / 2 - (r.left + r.width / 2),

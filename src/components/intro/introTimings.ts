@@ -118,6 +118,10 @@ export const COLLECTION_DEAL: DealTimes = {
 export const DEAL_FROM_SCALE = 0.5;
 export const COVER_FROM_SCALE = 0.9;
 export const MAX_DEAL_TILES = 24;
+/** Always deal at least this many leading tiles, even if they measure just
+ *  below the fold (on phones the 5th/6th tile is often right at the edge and
+ *  would otherwise appear in place without animating). */
+export const MIN_DEAL_TILES = 6;
 
 /** Collection text beats: rise 5.8px over 0.5s, description 0.2s behind. */
 export const COLLECTION_TEXT = { dur: 0.5, rise: 5.822, descDelay: 0.2 } as const;
