@@ -28,6 +28,7 @@ import { useLightbox, type LightboxPhoto } from "./LightboxProvider";
 import {
   getTileImageSrc,
   killMorph,
+  morphClose,
   morphOpen,
   revealAllTiles,
   setTileHidden,
@@ -1125,24 +1126,39 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       return;
     }
 
-    // Reference close: hero, caption, strip and controls all fade out together
-    // over the same beat, and the backdrop goes with them to bring the grid
-    // back. The hero does not travel back into its tile.
-    //
-    // The tile it was standing in for is restored up front (the opaque
-    // backdrop is still covering the grid), so the grid is whole by the time
-    // anything is see-through and there is no pop at the end. Tweens already
-    // in flight (an interrupted open) are killed first so nothing fights the
-    // fade; they are left at whatever value they had reached.
-    const fading: Element[] = [hero];
-    if (backdrop) fading.push(backdrop);
-    if (incomingRef.current) fading.push(incomingRef.current);
-    if (dialog) fading.push(...dialog.querySelectorAll(CHROME_SELECTOR));
+    // Live-site close: chrome fades first, then the backdrop, while the hero
+    // shrinks back into the tile it came from. Fade fallback when there is no
+    // tile to land in (deep link, or a photo past the rendered feed page).
+    const CHROME_OUT_S = 0.15;
+    const BACKDROP_OUT_S = 0.26;
+    const chrome: Element[] = [];
+    if (incomingRef.current) chrome.push(incomingRef.current);
+    if (dialog) chrome.push(...dialog.querySelectorAll(CHROME_SELECTOR));
+    gsap.killTweensOf(chrome);
+    gsap.to(chrome, { opacity: 0, duration: CHROME_OUT_S, ease: "power2.in", overwrite: true });
+    if (backdrop) {
+      gsap.killTweensOf(backdrop);
+      gsap.to(backdrop, {
+        opacity: 0,
+        duration: BACKDROP_OUT_S,
+        delay: CHROME_OUT_S,
+        ease: "power2.out",
+        overwrite: true,
+      });
+    }
+
+    const morph = openedFromClickRef.current ? morphClose(hero, closingIndex) : null;
+    if (morph) {
+      morph.finished.then(() => onClosed(session));
+      return;
+    }
+
     setTileHidden(closingIndex, false);
-    gsap.killTweensOf(fading);
-    gsap.to(fading, {
+    gsap.killTweensOf(hero);
+    gsap.to(hero, {
       opacity: 0,
       duration: LIGHTBOX.closeDur,
+      delay: CHROME_OUT_S,
       ease: EASE_STANDARD,
       overwrite: true,
       onComplete: () => {

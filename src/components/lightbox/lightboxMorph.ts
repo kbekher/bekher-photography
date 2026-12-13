@@ -147,6 +147,65 @@ export function morphOpen(hero: HTMLElement, index: number): MorphResult | null 
   return { finished };
 }
 
+/** Duration of the shrink-back into the tile (matches the live site). */
+const CLOSE_S = 0.44;
+
+/**
+ * Shrink the hero back into `index`'s grid tile. Returns `null` when there is
+ * no tile to land in, so the caller can fall back to a fade.
+ *
+ * If an open is still in flight the hero carries a transform; its current
+ * values are captured, the base (untransformed) rect is measured, and the
+ * tween continues from where it was, so an interrupted open never snaps.
+ * On landing the tile reappears and the hero hides in the same frame; the
+ * hero is left where it landed (it is about to unmount).
+ */
+export function morphClose(hero: HTMLElement, index: number): MorphResult | null {
+  const target = getTile(index);
+  if (!target) return null;
+
+  gsap.killTweensOf(hero);
+  const current = {
+    x: Number(gsap.getProperty(hero, "x")) || 0,
+    y: Number(gsap.getProperty(hero, "y")) || 0,
+    scale: Number(gsap.getProperty(hero, "scale")) || 1,
+  };
+  gsap.set(hero, { clearProps: "transform" });
+
+  const from = rectOf(hero);
+  const to = rectOf(target);
+  if (from.width === 0 || to.width === 0 || to.height === 0) {
+    gsap.set(hero, current);
+    return null;
+  }
+
+  const scale = to.width / from.width;
+  const x = to.left + to.width / 2 - (from.left + from.width / 2);
+  const y = to.top + to.height / 2 - (from.top + from.height / 2);
+
+  const finished = new Promise<void>((resolve) => {
+    gsap.fromTo(
+      hero,
+      { ...current, willChange: "transform" },
+      {
+        x,
+        y,
+        scale,
+        duration: CLOSE_S,
+        ease: "power2.out",
+        overwrite: true,
+        onComplete: () => {
+          setTileHidden(index, false);
+          gsap.set(hero, { opacity: 0, willChange: "auto" });
+          resolve();
+        },
+      }
+    );
+  });
+
+  return { finished };
+}
+
 /** Kill any in-flight hero tween and drop its transform. Used when a morph is
  *  abandoned (unmount mid-flight) rather than completed. */
 export function killMorph(hero: HTMLElement | null): void {
