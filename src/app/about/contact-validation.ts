@@ -1,5 +1,5 @@
 export const INQUIRY_TYPES = [
-  "Commission / assignment",
+  "Assignment",
   "Print purchase",
   "Licensing",
   "Collaboration",
