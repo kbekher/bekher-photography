@@ -23,6 +23,8 @@ export interface RevealProps {
   /** Starting offset in px, animated to 0. Defaults to `RISE_PX` — pass 0 for
    *  a pure fade with no movement, but avoid inventing other distances. */
   y?: number;
+  /** CSS easing for the fade + rise. Defaults to the shared soft curve. */
+  ease?: string;
   /** When false, hold the hidden state until this becomes true. */
   startWhen?: boolean;
   className?: string;
@@ -80,6 +82,7 @@ export default function Reveal({
   delay = 0,
   duration = ARRIVE_MS / 1000,
   y = RISE_PX,
+  ease = EASE,
   startWhen = true,
   className = "",
   children,
@@ -100,7 +103,7 @@ export default function Reveal({
     "--rv-delay": `${delay}s`,
     "--rv-dur": `${duration}s`,
     "--rv-y": `${y}px`,
-    "--rv-ease": EASE,
+    "--rv-ease": ease,
   } as CSSProperties;
 
   const phaseClass = phase === "running" ? " reveal-run" : phase === "done" ? " reveal-done" : "";

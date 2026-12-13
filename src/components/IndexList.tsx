@@ -5,19 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import PillButton from "@/components/ui/PillButton";
-import Reveal from "@/components/ui/Reveal";
 import imageLoader from "@/utils/image-loader";
 import { preloadCollectionTiles } from "@/utils/imagePreload";
 import { prefersReducedMotion, useReducedMotion } from "@/utils/useReducedMotion";
-import {
-  ARRIVE_MS,
-  FADE_MS,
-  GSAP_EASE,
-  HOLD_MS,
-  LONG_MOVE_MS,
-  RISE_PX,
-  STAGGER_TEXT_MS,
-} from "@/components/intro/introTimings";
+import { EASE_IN_OUT, EASE_OUT, GSAP_EASE, INDEX } from "@/components/intro/introTimings";
 import { galleriesData, keptCollectionSlugs, vertical, type CollectionSlug, type Photo } from "@/data";
 
 // Index_Small_Vertical / Index_Small_Horizontal, per spec §3.
@@ -25,82 +16,30 @@ const REST_VERTICAL = { w: 22, h: 32 };
 const REST_HORIZONTAL = { w: 36, h: 24 };
 const THUMB_GAP = 12;
 
-// How much the hovered/focused thumbnail grows. The spec doesn't give an
-// exact enlarged size ("grows"), so a tasteful multiple of the resting
-// silhouette size was chosen, preserving aspect ratio.
-const GROW_SCALE = 2.5;
-
-// Dimmed at rest, full strength when hovered/focused.
-const THUMB_REST_OPACITY = 0.15;
-/** The box growing is an arrival; the dim/undim is a pure opacity change. */
-const THUMB_RESIZE_DURATION = ARRIVE_MS / 1000;
-const THUMB_FADE_DURATION = FADE_MS / 1000;
-
 function restDims(aspectRatio: string) {
   return aspectRatio === vertical ? REST_VERTICAL : REST_HORIZONTAL;
 }
 
-function grownDims(aspectRatio: string) {
-  const base = restDims(aspectRatio);
-  return { w: Math.round(base.w * GROW_SCALE), h: Math.round(base.h * GROW_SCALE) };
-}
-
 const collections = keptCollectionSlugs.map((slug) => {
   const gallery = galleriesData[slug];
+  const cover = gallery.photos[0] as Photo;
   return {
     slug,
     name: gallery.name,
-    cover: gallery.photos[0] as Photo,
+    cover,
+    isVertical: cover.aspectRatio === vertical,
   };
 });
 
 const COUNT = collections.length;
 
-// Pill (31px) + gap-8 (8px) between rows — used as a fallback only.
-const ROW_PITCH = 39;
-
-// §5.2: the first name appears at the vertical centre of the finished list,
-// travels up into the top slot, then the rest fade in one by one beneath it.
-//
-// That is the SAME three-beat shape the home page's intro and the About
-// page's portrait both play — appear, hold, travel — so it uses the same
-// three beats. The hold in particular was 200ms against the intro's 440ms,
-// which was the difference between "a blip on the way to the list" and the
-// deliberate pause the deal-out takes on its lone centred photo.
-const FIRST_FADE_S = FADE_MS / 1000;
-const FIRST_HOLD_S = HOLD_MS / 1000;
-const FIRST_MOVE_S = LONG_MOVE_MS / 1000;
-const OTHERS_STAGGER_S = STAGGER_TEXT_MS / 1000;
-const OTHERS_DURATION_S = ARRIVE_MS / 1000;
-const OTHERS_Y = RISE_PX;
-
-const OTHERS_SEQUENCE_S =
-  COUNT > 1 ? Math.max(0, COUNT - 2) * OTHERS_STAGGER_S + OTHERS_DURATION_S : 0;
-const NAMES_DONE_S = FIRST_FADE_S + FIRST_HOLD_S + FIRST_MOVE_S + OTHERS_SEQUENCE_S;
-const THUMBS_DELAY = NAMES_DONE_S;
-/** A group opacity change on something that does not move — the same gesture
- *  as the grid wrapper's fade, so the same beat. */
-const THUMBS_FADE_DURATION = FADE_MS / 1000;
-
 const restTotalHeight =
   collections.reduce((sum, c) => sum + restDims(c.cover.aspectRatio).h, 0) +
   THUMB_GAP * (COUNT - 1);
 
-function listCenterOffset(first: HTMLElement, last: HTMLElement): number {
-  const firstRect = first.getBoundingClientRect();
-  const lastRect = last.getBoundingClientRect();
-  const firstCy = firstRect.top + firstRect.height / 2;
-  const lastCy = lastRect.top + lastRect.height / 2;
-  const listCenterY = (firstCy + lastCy) / 2;
-  return listCenterY - firstCy;
-}
-
-function listCenterOffsetFallback(count: number): number {
-  return ((count - 1) / 2) * ROW_PITCH;
-}
-
+/** Back to the CSS-defined state: visible, no inline transform. */
 function settleName(el: HTMLElement) {
-  gsap.set(el, { opacity: 1, x: 0, y: 0, clearProps: "transform" });
+  gsap.set(el, { opacity: 1, clearProps: "transform,willChange" });
 }
 
 const HOVER_PRELOAD = 8;
@@ -140,76 +79,126 @@ export default function IndexList() {
   const boxRefs = useRef<(HTMLDivElement | null)[]>([]);
   const imageRefs = useRef<(HTMLDivElement | null)[]>([]);
 
+  // Entrance. Transform + opacity only, on one timeline, killed on unmount.
+  //   name0   fades in, then rises from `firstRiseY` into the top slot
+  //   name k  unfolds downward from `k * unfoldPerRow` above its slot
+  //   thumb k fades up to its resting opacity
+  // No layout is read: every offset is a constant from the motion reference.
   useLayoutEffect(() => {
     const items = itemRefs.current.filter((el): el is HTMLLIElement => el != null);
+    const images = imageRefs.current.filter((el): el is HTMLDivElement => el != null);
     if (items.length === 0) return;
 
     if (prefersReducedMotion()) {
       items.forEach(settleName);
+      gsap.set(images, { opacity: INDEX.thumbRestOpacity });
       return;
     }
 
-    const first = items[0];
-    const last = items[items.length - 1];
-    const rest = items.slice(1);
-    const startY =
-      items.length > 1 ? listCenterOffset(first, last) : listCenterOffsetFallback(COUNT);
-
-    gsap.set(first, { opacity: 0, y: startY });
-    rest.forEach((el) => gsap.set(el, { opacity: 0, y: OTHERS_Y }));
+    const [first, ...rest] = items;
+    gsap.set(first, { opacity: 0, y: INDEX.firstRiseY });
+    rest.forEach((el, k) => gsap.set(el, { opacity: 0, y: -INDEX.unfoldPerRow * (k + 1) }));
+    gsap.set(images, { opacity: 0 });
 
     const tl = gsap.timeline({
+      onStart: () => items.forEach((el) => (el.style.willChange = "transform, opacity")),
       onComplete: () => items.forEach(settleName),
     });
 
-    tl.to(first, { opacity: 1, duration: FIRST_FADE_S, ease: GSAP_EASE })
-      .to({}, { duration: FIRST_HOLD_S })
-      .to(first, { y: 0, duration: FIRST_MOVE_S, ease: GSAP_EASE })
-      .addLabel("others");
+    tl.to(first, { opacity: 1, duration: INDEX.nameFadeDur, ease: EASE_OUT }, 0).to(
+      first,
+      { y: 0, duration: INDEX.firstRiseDur, ease: EASE_IN_OUT },
+      INDEX.firstRiseDelay
+    );
 
-    rest.forEach((el, index) => {
+    rest.forEach((el, k) => {
+      const at = INDEX.othersStart + k * INDEX.othersStagger;
+      tl.to(el, { opacity: 1, duration: INDEX.nameFadeDur, ease: EASE_OUT }, at).to(
+        el,
+        { y: 0, duration: INDEX.othersDur, ease: EASE_OUT },
+        at
+      );
+    });
+
+    images.forEach((el, k) => {
       tl.to(
         el,
-        { opacity: 1, y: 0, duration: OTHERS_DURATION_S, ease: GSAP_EASE },
-        `others+=${index * OTHERS_STAGGER_S}`
+        { opacity: INDEX.thumbRestOpacity, duration: INDEX.thumbDur, ease: EASE_OUT },
+        INDEX.thumbDelay + k * INDEX.thumbStep
       );
     });
 
     return () => {
       tl.kill();
+      items.forEach((el) => {
+        el.style.willChange = "";
+      });
     };
   }, []);
 
+  // Hover. The hovered row's thumb scales up and goes to full opacity; the
+  // others shift (transform only, never layout) to make room. Leaving scales
+  // back, then dims. One timeline per change: the previous one is killed and
+  // the new tweens pick up from whatever value it had reached.
+  const lastActive = useRef<number | null>(null);
   useEffect(() => {
-    const tweens: gsap.core.Tween[] = [];
+    // Nothing hovered yet (the mount run, or a strict-mode re-run): the
+    // entrance owns the thumbs and a rest-state tween must not fight it.
+    if (activeIndex === lastActive.current) return;
+    lastActive.current = activeIndex;
+    const boxes = boxRefs.current;
+    const images = imageRefs.current;
+    const t = shouldReduceMotion ? 0 : 1;
+    const active = activeIndex !== null ? collections[activeIndex] : null;
+    const shiftY = active?.isVertical ? INDEX.shiftYVertical : INDEX.shiftYHorizontal;
+    const shiftX = active?.isVertical ? INDEX.shiftXVertical : INDEX.shiftXHorizontal;
+
+    const setWillChange = (value: string) =>
+      boxes.forEach((el) => {
+        if (el) el.style.willChange = value;
+      });
+    const tl = gsap.timeline({
+      onStart: () => setWillChange("transform"),
+      onComplete: () => setWillChange(""),
+    });
 
     collections.forEach((c, i) => {
-      const box = boxRefs.current[i];
-      const image = imageRefs.current[i];
+      const box = boxes[i];
+      const image = images[i];
       if (!box || !image) return;
 
       const isActive = activeIndex === i;
-      const dims = isActive ? grownDims(c.cover.aspectRatio) : restDims(c.cover.aspectRatio);
+      const scale = isActive
+        ? c.isVertical
+          ? INDEX.hoverScaleVertical
+          : INDEX.hoverScaleHorizontal
+        : 1;
+      const y = activeIndex === null || isActive ? 0 : i < activeIndex ? -shiftY : shiftY;
+      const x = activeIndex === null ? 0 : shiftX;
 
-      tweens.push(
-        gsap.to(box, {
-          width: dims.w,
-          height: dims.h,
-          duration: shouldReduceMotion ? 0 : THUMB_RESIZE_DURATION,
-          ease: GSAP_EASE,
-          overwrite: "auto",
-        }),
-        gsap.to(image, {
-          opacity: isActive ? 1 : THUMB_REST_OPACITY,
-          duration: shouldReduceMotion ? 0 : THUMB_FADE_DURATION,
-          ease: GSAP_EASE,
-          overwrite: "auto",
-        })
+      tl.to(
+        box,
+        { scale, x, y, duration: INDEX.hoverDur * t, ease: EASE_OUT, overwrite: "auto" },
+        0
+      );
+      tl.to(
+        image,
+        isActive
+          ? { opacity: 1, duration: INDEX.hoverFadeDur * t, ease: "none", overwrite: "auto" }
+          : {
+              opacity: INDEX.thumbRestOpacity,
+              duration: INDEX.leaveFadeDur * t,
+              delay: INDEX.leaveFadeDelay * t,
+              ease: GSAP_EASE,
+              overwrite: "auto",
+            },
+        0
       );
     });
 
     return () => {
-      tweens.forEach((tween) => tween.kill());
+      tl.kill();
+      setWillChange("");
     };
   }, [activeIndex, shouldReduceMotion]);
 
@@ -227,7 +216,9 @@ export default function IndexList() {
             >
               <PillButton
                 href={`/collections/${c.slug}`}
-                className={activeIndex === i ? "!bg-surface" : ""}
+                className={`!duration-[120ms] !ease-[cubic-bezier(0.5,0,0.5,1)] ${
+                  activeIndex === i ? "!bg-surface" : ""
+                }`}
                 onMouseEnter={() => {
                   setActiveIndex(i);
                   warm(c.slug);
@@ -249,14 +240,11 @@ export default function IndexList() {
 
         {/*
           Previews sit to the right of the name list; the list above is what
-          gets horizontally centred on the page.
+          gets horizontally centred on the page. Each thumb's `reveal` class
+          keeps it hidden until its fade-in (and is forced open for no-JS and
+          reduced motion, like every other reveal on the site).
         */}
-        <Reveal
-          delay={THUMBS_DELAY}
-          duration={THUMBS_FADE_DURATION}
-          y={0}
-          className="absolute left-full top-1/2 ml-[50px] hidden -translate-y-1/2 md:block"
-        >
+        <div className="absolute left-full top-1/2 ml-[50px] hidden -translate-y-1/2 md:block">
           <div
             aria-hidden="true"
             className="flex flex-col items-center"
@@ -281,15 +269,16 @@ export default function IndexList() {
                     ref={(el) => {
                       imageRefs.current[i] = el;
                     }}
-                    className="relative h-full w-full"
-                    style={{ opacity: THUMB_REST_OPACITY }}
+                    className="reveal relative h-full w-full"
                   >
                     <Image
                       loader={imageLoader}
                       src={`/${c.cover.src}`}
                       alt=""
                       fill
-                      sizes="36px"
+                      // Sized for the hovered scale (up to ~92px wide), so the
+                      // grown thumb is a real rendition rather than an upscale.
+                      sizes="96px"
                       className="object-cover"
                     />
                   </div>
@@ -297,7 +286,7 @@ export default function IndexList() {
               );
             })}
           </div>
-        </Reveal>
+        </div>
       </div>
     </div>
   );

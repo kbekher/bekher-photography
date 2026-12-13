@@ -46,6 +46,7 @@ export function bezier(x1: number, y1: number, x2: number, y2: number) {
 export const EASE_SOFT = bezier(0.25, 0.1, 0.25, 1); // glyphs, wordmark travel
 export const EASE_OUT = bezier(0.22, 1, 0.36, 1); // arrivals, card flights
 export const EASE_IN_OUT = bezier(0.65, 0, 0.35, 1); // cover flight
+export const EASE_STANDARD = bezier(0.5, 0, 0.5, 1); // fades out, hover pills
 
 /** CSS spelling of the soft curve, for Reveal's CSS animation. */
 export const EASE = "cubic-bezier(0.25, 0.1, 0.25, 1)";
@@ -122,6 +123,85 @@ export const MAX_DEAL_TILES = 24;
 export const COLLECTION_TEXT = { dur: 0.5, rise: 5.822, descDelay: 0.2 } as const;
 /** Collection buttons fade in once the deal is well under way (t0-relative). */
 export const COLLECTION_BUTTONS_AT = 1.7;
+
+// --- Lightbox (seconds, t0 = the click that opens it) ----------------------
+// Read off the Figma motion reference (open 6.68, switch 8.78, close 10.68).
+
+export const LIGHTBOX = {
+  /** Backdrop fade-in; stands in for the grid tiles fading out (EASE_OUT). */
+  backdropDur: 0.4,
+  /** Hero grows out of the clicked tile: scale + translate (EASE_IN_OUT). */
+  heroDelay: 0.05,
+  heroDur: 0.8,
+  /** Caption fades in and rises (EASE_OUT). */
+  captionDelay: 0.7,
+  captionDur: 0.4,
+  captionRise: 4.851,
+  /** Close pill, arrows and counter fade in (EASE_OUT). */
+  controlsDelay: 0.79,
+  controlsDur: 0.41,
+  /** Thumbnail strip fades in and rises (EASE_OUT). */
+  stripDelay: 0.9,
+  stripDur: 0.39,
+  stripRise: 9.703,
+  /** Photo switch: outgoing slides one way, incoming arrives from the other. */
+  switchDur: 0.4,
+  switchShift: 29.108,
+  /** Counter crossfade: old label out, new label in 0.1s behind (EASE_STANDARD). */
+  counterOutDur: 0.2,
+  counterInDelay: 0.1,
+  counterInDur: 0.2,
+  /** Strip thumb dim / undim on switch (EASE_SOFT), to this resting opacity. */
+  thumbDur: 0.4,
+  thumbRestOpacity: 0.2,
+  /** Close: hero, chrome and backdrop all fade out (EASE_STANDARD). */
+  closeDur: 0.4,
+} as const;
+
+// --- Index page (/collections; seconds, t0 = page mount) --------------------
+
+export const INDEX = {
+  /** Every name fades in over this (EASE_OUT). */
+  nameFadeDur: 0.4,
+  /** First name: rises from `firstRiseY` into the top slot (EASE_IN_OUT). */
+  firstRiseDelay: 0.69,
+  firstRiseDur: 0.61,
+  firstRiseY: 90.235,
+  /** Names 1..n unfold downward into their slots (EASE_OUT), one after the
+   *  next; name k starts `k * unfoldPerRow` px above its slot. */
+  othersStart: 1.25,
+  othersStagger: 0.05,
+  othersDur: 0.6,
+  unfoldPerRow: 18.92,
+  /** Thumbs fade 0 -> thumbRestOpacity (EASE_OUT), thumb k at delay + k*step. */
+  thumbDelay: 1.8,
+  thumbStep: 0.04,
+  thumbDur: 0.5,
+  thumbRestOpacity: 0.2,
+  /** The page footer fades in with the first thumb (EASE_STANDARD). */
+  footerDelay: 1.8,
+  footerDur: 0.5,
+  /** Hover: the row's thumb scales up and the others make room (EASE_OUT). */
+  hoverDur: 0.3,
+  hoverFadeDur: 0.01,
+  hoverScaleVertical: 2.909091,
+  hoverScaleHorizontal: 2.555556,
+  /** Neighbours shift up/down by this, and every thumb shifts right by
+   *  `shiftX`, depending on whether the hovered thumb is vertical/horizontal. */
+  shiftYVertical: 14.554,
+  shiftYHorizontal: 9.218,
+  shiftXVertical: 6.792,
+  shiftXHorizontal: 13.584,
+  /** Leave: the thumb scales back over hoverDur, then dims (ease-out). */
+  leaveFadeDelay: 0.29,
+  leaveFadeDur: 0.13,
+  /** Hovered-row pill background fade (EASE_STANDARD). */
+  pillDur: 0.12,
+} as const;
+
+/** CSS spellings of the curves above, for Reveal's CSS animation. */
+export const CSS_EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
+export const CSS_EASE_STANDARD = "cubic-bezier(0.5, 0, 0.5, 1)";
 
 // --- Waits (the only things that can stretch the intro) -------------------
 

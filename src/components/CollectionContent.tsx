@@ -8,6 +8,7 @@ import { useCollectionDealOut } from "@/components/collection/useCollectionDealO
 import {
   ARRIVE_MS,
   COLLECTION_TEXT,
+  CSS_EASE_OUT,
   RISE_PX,
 } from "@/components/intro/introTimings";
 import type { Gallery } from "@/data";
@@ -47,7 +48,7 @@ export default function CollectionContent({
   return (
     <div className="flex w-full flex-col items-center flex-1">
       <div className="mt-24 flex flex-col items-center gap-8 text-center">
-        <Reveal as="h1" className="font-normal" duration={COLLECTION_TEXT.dur} y={NAME_Y}>
+        <Reveal as="h1" className="font-normal" duration={COLLECTION_TEXT.dur} y={NAME_Y} ease={CSS_EASE_OUT}>
           {gallery.name}
         </Reveal>
         <Reveal
@@ -56,6 +57,7 @@ export default function CollectionContent({
           delay={COLLECTION_TEXT.descDelay}
           duration={COLLECTION_TEXT.dur}
           y={NAME_Y}
+          ease={CSS_EASE_OUT}
         >
           {gallery.description}
         </Reveal>
