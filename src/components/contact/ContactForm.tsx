@@ -16,14 +16,14 @@ const INITIAL: ContactState = { status: "idle" };
 // 16px on mobile stops iOS Safari zooming on focus; inherits the site's body
 // size from `sm` up. Underline only, light at rest, slightly darker on focus.
 const FIELD =
-  "block w-full min-w-0 rounded-none border-0 border-b border-fg/15 bg-transparent px-0 py-[6px] text-left " +
+  "field-underline block w-full min-w-0 rounded-none border-0 border-b border-fg/15 bg-transparent px-0 py-[6px] text-left " +
   "text-[16px] sm:text-[length:inherit] placeholder:text-fg/40 transition-colors duration-150 " +
   "focus:outline-none focus-visible:outline-none focus:border-fg/50 aria-[invalid=true]:border-fg/50";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
   return (
-    <PillButton as="button" type="submit" disabled={pending} className="self-end">
+    <PillButton as="button" type="submit" disabled={pending} className="shrink-0">
       {pending ? "Sending…" : "Send"}
     </PillButton>
   );
@@ -32,7 +32,7 @@ function SubmitButton() {
 function FieldError({ id, error }: { id: string; error?: string }) {
   if (!error) return null;
   return (
-    <p id={id} className="mt-4">
+    <p id={id} className="mt-4 text-fg/50">
       {error}
     </p>
   );
@@ -64,7 +64,7 @@ export default function ContactForm() {
   });
 
   return (
-    <form action={action} noValidate className="mt-8 flex w-full flex-col gap-8 text-left">
+    <form action={action} noValidate className="mt-16 flex w-full flex-col gap-24 text-left">
       <div>
         <div className="flex flex-wrap items-baseline gap-x-4">
           <label htmlFor="contact-name">Hi, I&rsquo;m</label>
@@ -85,7 +85,7 @@ export default function ContactForm() {
       </div>
 
       <fieldset className="m-0 min-w-0 border-0 p-0">
-        <legend className="mb-4 p-0">I&rsquo;m looking for help with:</legend>
+        <legend className="mb-8 p-0">I&rsquo;m looking for help with:</legend>
         <div
           role="radiogroup"
           aria-invalid={errors.type ? true : undefined}
@@ -132,8 +132,8 @@ export default function ContactForm() {
             {...ariaFor("email")}
           />
         </div>
-        <p className="mt-4">and let&rsquo;s talk.</p>
         <FieldError id="contact-email-error" error={errors.email} />
+        <p className="mt-8">and let&rsquo;s talk.</p>
       </div>
 
       <div>
@@ -161,10 +161,12 @@ export default function ContactForm() {
       </div>
       <input ref={stampRef} type="hidden" name="rendered_at" defaultValue="" />
 
-      <p aria-live="polite" className="min-h-[19px]">
-        {state.status === "error" ? state.message : ""}
-      </p>
-      <SubmitButton />
+      <div className="flex items-center justify-between gap-16">
+        <p aria-live="polite" className="text-fg/50">
+          {state.status === "error" ? state.message : ""}
+        </p>
+        <SubmitButton />
+      </div>
     </form>
   );
 }

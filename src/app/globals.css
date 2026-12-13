@@ -99,6 +99,11 @@ img {
   outline-offset: 2px;
 }
 
+/* Underline-only form fields signal focus by darkening their underline. */
+.field-underline:focus-visible {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
