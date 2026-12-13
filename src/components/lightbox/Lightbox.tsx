@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  memo,
 } from "react";
 import Image from "next/image";
 import gsap from "gsap";
@@ -139,6 +140,13 @@ const MIN_SWIPE_PX = 48;
 const SWIPE_VELOCITY = 0.45;
 /** Movement before a gesture is classified as horizontal or vertical. */
 const AXIS_LOCK_PX = 8;
+/** Swipe-down-to-close: distance (fraction of viewport height, with a px
+ *  floor) or downward flick speed (px/ms) that commits the close. */
+const DISMISS_RATIO = 0.15;
+const MIN_DISMISS_PX = 90;
+const DISMISS_VELOCITY = 0.5;
+/** How much the photo shrinks over a full-viewport drag. */
+const DISMISS_SHRINK = 0.25;
 /** A touch that never locked an axis and ended within this is a tap. */
 const TAP_MAX_MS = 300;
 /** Left of this fraction of the frame taps backwards, right of it forwards.
@@ -350,7 +358,18 @@ interface ThumbProps {
  * hasn't been scrolled to. (`PhotoTile` makes the opposite call for a full
  * grid tile, and says why there.)
  */
-function LightboxThumb({ photo, index, active, render, onSelect, observe }: ThumbProps) {
+// Memoised: the overlay re-renders on every open/close/switch step and as the
+// strip's observer reports visible thumbs, and with a long feed (225 photos)
+// re-rendering every thumb on each of those was the main cost of those frames.
+// All props are stable, so only thumbs whose `active`/`render` flips update.
+const LightboxThumb = memo(function LightboxThumb({
+  photo,
+  index,
+  active,
+  render,
+  onSelect,
+  observe,
+}: ThumbProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const { attempt, exhausted, loaded, onError, onLoad, imgRef } = useImageRetry();
   const blur = blurStyle(photo.src);
@@ -403,7 +422,7 @@ function LightboxThumb({ photo, index, active, render, onSelect, observe }: Thum
       ) : null}
     </button>
   );
-}
+});
 
 /**
  * Mount gate for the overlay, which has to outlive `isOpen` so the close
@@ -517,11 +536,13 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
    *  this element and not the dialog. */
   const viewportRef = useRef<HTMLDivElement>(null);
   /** Live gesture state. A ref, not state: it updates on every touchmove and
-   *  must never cause a render — nothing on screen follows the finger. */
+   *  must never cause a render. Only a downward dismiss drag moves anything
+   *  (written straight to the DOM). */
   const dragRef = useRef({
     active: false,
     axis: null as null | "x" | "y",
     dx: 0,
+    dy: 0,
     startX: 0,
     startY: 0,
     startT: 0,
@@ -569,7 +590,13 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
 
   const goNext = useCallback(() => next(), [next]);
   const goPrev = useCallback(() => prev(), [prev]);
-  const goThumb = useCallback((i: number) => goTo(i), [goTo]);
+  // Stable across photo switches (`goTo` changes with the URL), so the
+  // memoised thumbs don't all re-render on every switch.
+  const goToRef = useRef(goTo);
+  useEffect(() => {
+    goToRef.current = goTo;
+  }, [goTo]);
+  const goThumb = useCallback((i: number) => goToRef.current(i), []);
 
   // --- "Has this photo actually got pixels?" -------------------------------
   //
@@ -778,9 +805,43 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
   // it — the two gestures are identical and only the target tells them apart.
   useEffect(() => {
     const vp = viewportRef.current;
-    if (!vp || photos.length < 2 || isClosing) return;
+    if (!vp || isClosing) return;
 
     const drag = dragRef.current;
+    const canSwitch = photos.length > 1;
+
+    // Swipe-down-to-close: the hero follows the finger, the backdrop and
+    // chrome fade with it. On commit `close()` runs the normal close, whose
+    // shrink-back continues from the hero's current transform.
+    const dismissTargets = () => {
+      const fading: Element[] = [];
+      if (backdropRef.current) fading.push(backdropRef.current);
+      if (dialogRef.current) fading.push(...dialogRef.current.querySelectorAll(CHROME_SELECTOR));
+      return fading;
+    };
+    const followDismiss = (dy: number) => {
+      const hero = heroRef.current;
+      if (!hero) return;
+      const p = Math.min(1, Math.max(0, dy) / window.innerHeight);
+      gsap.set(hero, { y: Math.max(0, dy), scale: 1 - p * DISMISS_SHRINK, force3D: true });
+      gsap.set(dismissTargets(), { opacity: 1 - Math.min(1, p * 2.5) });
+    };
+    const cancelDismiss = () => {
+      const hero = heroRef.current;
+      if (hero) {
+        gsap.to(hero, {
+          y: 0,
+          scale: 1,
+          duration: 0.3,
+          ease: "power3.out",
+          overwrite: true,
+          onComplete: () => {
+            gsap.set(hero, { clearProps: "transform" });
+          },
+        });
+      }
+      gsap.to(dismissTargets(), { opacity: 1, duration: 0.3, ease: "power3.out", overwrite: true });
+    };
     const swipeDistance = () =>
       Math.max(MIN_SWIPE_PX, (heroRef.current?.offsetWidth ?? vp.clientWidth) * SWIPE_RATIO);
 
@@ -796,6 +857,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       drag.active = true;
       drag.axis = null;
       drag.dx = 0;
+      drag.dy = 0;
       drag.startX = t.clientX;
       drag.startY = t.clientY;
       drag.startT = performance.now();
@@ -817,7 +879,15 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
         if (Math.abs(dx) < AXIS_LOCK_PX && Math.abs(dy) < AXIS_LOCK_PX) return;
         drag.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
       }
-      if (drag.axis !== "x") return;
+      if (drag.axis === "y") {
+        // Only a downward drag dismisses; upward is left to the browser.
+        if (dy <= 0 && drag.dy <= 0) return;
+        event.preventDefault();
+        drag.dy = dy;
+        followDismiss(dy);
+        return;
+      }
+      if (!canSwitch) return;
       event.preventDefault();
       drag.dx = dx;
     }
@@ -830,14 +900,24 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
 
       // Never became a drag: a tap.
       if (drag.axis === null) {
-        if (elapsed > TAP_MAX_MS || !touch) return;
+        if (elapsed > TAP_MAX_MS || !touch || !canSwitch) return;
         const rect = vp.getBoundingClientRect();
         const ratio = (touch.clientX - rect.left) / Math.max(1, rect.width);
         if (ratio < TAP_PREV_ZONE) goPrev();
         else goNext();
         return;
       }
-      if (drag.axis !== "x") return;
+      if (drag.axis === "y") {
+        if (drag.dy <= 0) return;
+        const vy = drag.dy / elapsed;
+        const commit =
+          drag.dy > Math.max(MIN_DISMISS_PX, window.innerHeight * DISMISS_RATIO) ||
+          vy > DISMISS_VELOCITY;
+        if (commit) close();
+        else cancelDismiss();
+        return;
+      }
+      if (!canSwitch) return;
 
       const dx = drag.dx;
       const velocity = Math.abs(dx) / elapsed;
@@ -849,6 +929,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
     };
 
     function onCancel() {
+      if (drag.active && drag.axis === "y" && drag.dy > 0) cancelDismiss();
       drag.active = false;
     }
 
@@ -862,7 +943,7 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
       vp.removeEventListener("touchend", onEnd);
       vp.removeEventListener("touchcancel", onCancel);
     };
-  }, [photos.length, isClosing, goNext, goPrev]);
+  }, [photos.length, isClosing, goNext, goPrev, close]);
 
   // Exactly one grid tile is hidden at a time: the one the hero is currently
   // standing in for. `morphOpen` hides the tile it grows out of, but arrows
@@ -1502,11 +1583,11 @@ function LightboxOverlay({ isOpen, session, onClosed }: OverlayProps) {
 
           <div
             ref={viewportRef}
-            /* `pan-y pinch-zoom` hands the browser everything except the
-               horizontal axis, which the swipe handler claims. Left at `auto`
-               the browser may start its own scroll or back-navigation gesture
-               before `preventDefault` lands. */
-            style={{ touchAction: "pan-y pinch-zoom" }}
+            /* Only pinch-zoom is left to the browser: horizontal swipes switch
+               photos and a downward drag dismisses, both handled in JS. Left at
+               `auto` the browser may start its own scroll, pull-to-refresh or
+               back-navigation gesture before `preventDefault` lands. */
+            style={{ touchAction: "pinch-zoom" }}
             className="lightbox-hero-viewport relative mt-[26px] flex min-h-0 w-full flex-1 items-center justify-center">
             <button
               data-lb-chrome="controls"
