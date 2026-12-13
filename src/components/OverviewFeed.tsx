@@ -35,12 +35,9 @@ const PRIORITY_COUNT = 8;
 export default function OverviewFeed() {
   const [count, setCount] = useState(Math.min(PAGE_SIZE, homeFeed.length));
   const endRef = useRef<HTMLDivElement>(null);
-  // Grid wrapper ref — the intro's "deal out from centre" (spec §5.1 steps
-  // 3-4) reads tile positions off this subtree via PhotoTile's `data-index`
-  // attribute and nudges them imperatively. See useDealOut for why that's
-  // done from outside rather than by touching PhotoGrid/PhotoTile.
-  const gridRef = useRef<HTMLDivElement>(null);
-  useDealOut(gridRef);
+  // Ref callback: registers the grid with the intro's master timeline once it
+  // attaches (it can mount late, inside the lightbox's Suspense boundary).
+  const setGridRef = useDealOut();
   const hasMore = count < homeFeed.length;
   const visible = homeFeed.slice(0, count);
 
@@ -74,22 +71,7 @@ export default function OverviewFeed() {
     // photo 80 still resolves on first load. `visible` is a prefix slice of
     // `homeFeed`, so a tile's grid index already equals its feed index.
     <LightboxProvider photos={homeFeed}>
-      {/*
-        No CSS visibility gate here, unlike the collection page's
-        `GridReveal.module.css`. The home grid doesn't need one: IntroOverlay
-        is an opaque, full-viewport white sheet sitting on top of it for every
-        phase up to and including `photo`, so there is nothing to hide the
-        gather behind — it's already hidden. `useDealOut` owns this wrapper's
-        opacity outright from `gather` onwards.
-
-        This used to carry an `.intro-grid-gate` class scoped to
-        `html[data-intro="play"]`, which made the grid's visibility depend on
-        an attribute that something else could remove (see IntroContext's note
-        on the StrictMode unmount that used to do exactly that). An
-        `opacity: 0` whose escape hatch lives in a DIFFERENT file than the code
-        that clears it is a blank-page waiting to happen.
-      */}
-      <div ref={gridRef} className="flex w-full flex-col items-center flex-1">
+      <div ref={setGridRef} className="flex w-full flex-col items-center flex-1">
         <PhotoGrid photos={visible} priorityCount={PRIORITY_COUNT} />
 
         {/* Polite announcement so screen reader users hear the feed grow. */}

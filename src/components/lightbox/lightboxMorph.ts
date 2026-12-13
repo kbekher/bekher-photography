@@ -1,54 +1,29 @@
 import gsap from "gsap";
-import { GSAP_EASE } from "@/components/intro/introTimings";
+import { EASE_IN_OUT, LIGHTBOX } from "@/components/intro/introTimings";
 
 /**
- * The GSAP FLIP morph between a grid tile and the lightbox hero, plus the
- * handful of DOM helpers that go with it. Kept out of `Lightbox.tsx` so the
- * measurement/tween logic can be reasoned about on its own — it is the part
- * that has to be exactly right, and it has no React in it at all.
+ * The grid-tile -> lightbox-hero open morph, plus the handful of DOM helpers
+ * that go with it. Kept out of `Lightbox.tsx` so the measurement/tween logic
+ * can be reasoned about on its own; it has no React in it at all.
  *
- * ## Why width/height and not transform: scale
- * Both the tile and the hero render the photo with `object-fit: cover`, and
- * they have DIFFERENT aspect ratios (a 166x240 tile vs a 374x540 hero). A
- * transform-scale FLIP would stretch the pixels to get from one to the other.
- * Animating the BOX instead — top/left/width/height on a `position: fixed`
- * element — lets `object-fit` re-crop on every frame, so the photo appears to
- * open up rather than distort. It costs a layout per frame, but on exactly one
- * fixed-position element with no in-flow siblings that is not a real cost.
+ * ## Transform, not box
+ * The hero stays in its normal layout box the whole time and is moved with
+ * `translate` + `scale` only (compositor-only, no layout or paint per
+ * frame). An earlier version pinned it `position: fixed` and tweened
+ * top/left/width/height so `object-fit` could re-crop each frame; that was a
+ * layout pass and an image resample on every frame. Tile and hero share an
+ * aspect ratio (the grid is built from the same 2:3 / 3:2 ratios), so a
+ * uniform scale never visibly distorts the photo.
+ *
+ * Because the hero never leaves flow there is nothing to unpin, no stale
+ * destination rect if the layout shifts mid-flight, and no containing-block
+ * trap for fixed descendants.
  *
  * ## Why only ONE tile is ever hidden
- * An earlier version faded every tile in the grid out on open and back in on
- * close. That was both redundant — the lightbox's own opaque backdrop already
- * covers the grid — and fragile, because "restore N tiles" is a cleanup that
- * can be interrupted, and an interrupted one leaves the page with invisible
- * photos. The only tile that genuinely must be hidden is the one currently
- * masquerading as the hero. `revealAllTiles()` below is the safety net for
- * even that.
+ * The lightbox's own opaque backdrop already covers the grid, so the only tile
+ * that must be hidden is the one the hero is standing in for.
+ * `revealAllTiles()` below is the safety net for even that.
  */
-
-/**
- * The one pair of durations in the app deliberately NOT taken from
- * `introTimings.ts`'s shared scale, and the reason is the input, not the
- * pixels.
- *
- * Every beat on that scale describes motion the visitor watches: an intro
- * playing itself, a page introducing itself. This morph is motion the visitor
- * CAUSED — they clicked a photo and are waiting for it. Direct manipulation
- * has to answer faster than choreography does, or the click reads as lag, and
- * a lightbox that opens on a cinematic tempo feels broken in a way the same
- * duration on a page-enter never would.
- *
- * They land close to the scale anyway (OPEN_S is TRAVEL_MS + 20ms, CLOSE_S is
- * exactly HOLD_MS) because it is all one tempo — but they are their own
- * constants on purpose. Retune them against how the lightbox feels to click,
- * not against what the deal-out is doing.
- */
-const OPEN_S = 0.52;
-const CLOSE_S = 0.44;
-
-/** z-index of the morphing hero: above the lightbox backdrop (z-50) so it is
- *  never covered mid-flight, and above the grid it is flying to/from. */
-const HERO_Z = 60;
 
 export function getTile(index: number): HTMLElement | null {
   return document.querySelector<HTMLElement>(
@@ -109,153 +84,132 @@ export function revealAllTiles(): void {
 }
 
 interface Rect {
-  top: number;
   left: number;
+  top: number;
   width: number;
   height: number;
 }
 
 function rectOf(el: HTMLElement): Rect {
   const r = el.getBoundingClientRect();
-  return { top: r.top, left: r.left, width: r.width, height: r.height };
-}
-
-/** Pin the hero to an absolute viewport rect, out of the document flow. */
-function pin(hero: HTMLElement, rect: Rect): void {
-  gsap.set(hero, {
-    position: "fixed",
-    top: rect.top,
-    left: rect.left,
-    width: rect.width,
-    height: rect.height,
-    margin: 0,
-    maxWidth: "none",
-    maxHeight: "none",
-    zIndex: HERO_Z,
-    willChange: "top,left,width,height",
-  });
-}
-
-/** Return the hero to its CSS-defined box. Every property `pin` wrote must be
- *  listed here — a leftover `maxWidth: none` is invisible until the next
- *  resize, which is the worst kind of bug to find. */
-function unpin(hero: HTMLElement): void {
-  gsap.set(hero, {
-    clearProps: "position,top,left,width,height,margin,maxWidth,maxHeight,zIndex,willChange",
-  });
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
 export interface MorphResult {
-  /** Resolves when the morph has landed and the hero is back in normal flow. */
+  /** Resolves when the morph has landed and the hero has no transform left. */
   finished: Promise<void>;
 }
 
 /**
- * Grow the hero from `index`'s grid tile into the hero's own layout box.
- * Returns `null` when there is nothing to morph FROM — an off-screen or
- * not-yet-rendered tile (the home feed paginates, so a `?photo=40` can
- * legitimately have no tile) — so the caller can fall back to a plain fade
- * instead of animating from a garbage rect.
+ * Grow the hero from `index`'s grid tile into its own layout box. Returns
+ * `null` when there is nothing to morph FROM (an off-screen or not-yet-
+ * rendered tile; the home feed paginates) so the caller can fall back to a
+ * plain fade.
  *
- * ## The destination is measured ONCE, and that is a contract
- * `to` below is read on the frame the morph starts and is then tweened to for
- * the whole of OPEN_S. There is no retarget: if the hero's layout box moves
- * while the tween is running, the hero lands on the old rect and then snaps to
- * the new one the instant `unpin` hands it back to CSS — a visible jump at the
- * end of an otherwise smooth open. That is not a bug this function can fix; it
- * is a constraint on the CALLER, and Lightbox.tsx meets it by sizing the
- * dialog in `svh` (a unit browser chrome cannot change) and by not measuring
- * until the scroll lock has already reflowed the document. It used to be
- * `dvh`, and a mobile URL bar re-expanding mid-morph is exactly the failure
- * described above.
+ * Both rects are read together, before anything is written, and the hero is
+ * measured untransformed (it has none yet at open).
  */
 export function morphOpen(hero: HTMLElement, index: number): MorphResult | null {
   const source = getTile(index);
   if (!source) return null;
 
   const from = rectOf(source);
-  // Measured BEFORE `pin` — once the hero is `position: fixed` its layout box
-  // is gone and this rect is no longer recoverable.
   const to = rectOf(hero);
   if (to.width === 0 || to.height === 0) return null;
 
+  const scale = from.width / to.width;
+  const x = from.left + from.width / 2 - (to.left + to.width / 2);
+  const y = from.top + from.height / 2 - (to.top + to.height / 2);
+
   setTileHidden(index, true);
   gsap.killTweensOf(hero);
-  gsap.set(hero, { opacity: 1 });
-  pin(hero, from);
 
   const finished = new Promise<void>((resolve) => {
-    gsap.to(hero, {
-      ...to,
-      duration: OPEN_S,
-      ease: GSAP_EASE,
-      overwrite: true,
-      onComplete: () => {
-        unpin(hero);
-        resolve();
-      },
-    });
+    gsap.fromTo(
+      hero,
+      { x, y, scale, opacity: 1, willChange: "transform" },
+      {
+        x: 0,
+        y: 0,
+        scale: 1,
+        duration: LIGHTBOX.heroDur,
+        delay: LIGHTBOX.heroDelay,
+        ease: EASE_IN_OUT,
+        overwrite: true,
+        onComplete: () => {
+          gsap.set(hero, { clearProps: "transform,willChange" });
+          resolve();
+        },
+      }
+    );
   });
 
   return { finished };
 }
 
+/** Duration of the shrink-back into the tile (matches the live site). */
+const CLOSE_S = 0.44;
+
 /**
- * Shrink the hero back into `index`'s grid tile, then reveal that tile again
- * on the same frame the hero lands. Returns `null` on a missing target tile,
- * same contract as `morphOpen`.
+ * Shrink the hero back into `index`'s grid tile. Returns `null` when there is
+ * no tile to land in, so the caller can fall back to a fade.
  *
- * The reveal is deliberately the LAST thing that happens. Restoring the grid
- * up front (which an earlier version did, to make sure tiles were never left
- * hidden) meant the destination photo sat there fully visible while a second
- * copy of it shrank down on top — the morph read as a duplicate rather than a
- * return.
- *
- * ## Why this one does NOT unpin
- * `morphOpen` has to unpin: its hero goes on living, and it must be back in
- * normal flow to respond to layout. This hero is about to unmount, and
- * unpinning it first is actively harmful — it snaps the element out of the
- * tile-sized rect it just landed in and back to its full-size, centred CSS
- * box, which paints for the frame or two before React commits the unmount.
- * That is a full-screen flash of the photo AFTER it has visibly returned to
- * the grid. So instead it is hidden and left exactly where it landed; the
- * unmount cleans it up, and `killMorph` unpins if anything ever needs it.
+ * If an open is still in flight the hero carries a transform; its current
+ * values are captured, the base (untransformed) rect is measured, and the
+ * tween continues from where it was, so an interrupted open never snaps.
+ * On landing the tile reappears and the hero hides in the same frame; the
+ * hero is left where it landed (it is about to unmount).
  */
 export function morphClose(hero: HTMLElement, index: number): MorphResult | null {
   const target = getTile(index);
   if (!target) return null;
 
+  gsap.killTweensOf(hero);
+  const current = {
+    x: Number(gsap.getProperty(hero, "x")) || 0,
+    y: Number(gsap.getProperty(hero, "y")) || 0,
+    scale: Number(gsap.getProperty(hero, "scale")) || 1,
+  };
+  gsap.set(hero, { clearProps: "transform" });
+
   const from = rectOf(hero);
   const to = rectOf(target);
-  if (to.width === 0 || to.height === 0) return null;
+  if (from.width === 0 || to.width === 0 || to.height === 0) {
+    gsap.set(hero, current);
+    return null;
+  }
 
-  gsap.killTweensOf(hero);
-  pin(hero, from);
+  const scale = to.width / from.width;
+  const x = to.left + to.width / 2 - (from.left + from.width / 2);
+  const y = to.top + to.height / 2 - (from.top + from.height / 2);
 
   const finished = new Promise<void>((resolve) => {
-    gsap.to(hero, {
-      ...to,
-      duration: CLOSE_S,
-      ease: GSAP_EASE,
-      overwrite: true,
-      onComplete: () => {
-        // Same frame: the tile comes back and the hero goes away. Doing these
-        // in two separate commits shows either a gap (neither visible) or a
-        // doubled photo (both visible).
-        setTileHidden(index, false);
-        gsap.set(hero, { opacity: 0 });
-        resolve();
-      },
-    });
+    gsap.fromTo(
+      hero,
+      { ...current, willChange: "transform" },
+      {
+        x,
+        y,
+        scale,
+        duration: CLOSE_S,
+        ease: "power2.out",
+        overwrite: true,
+        onComplete: () => {
+          setTileHidden(index, false);
+          gsap.set(hero, { opacity: 0, willChange: "auto" });
+          resolve();
+        },
+      }
+    );
   });
 
   return { finished };
 }
 
-/** Kill any in-flight hero tween and return it to its CSS box. Used when a
- *  morph is abandoned (unmount mid-flight) rather than completed. */
+/** Kill any in-flight hero tween and drop its transform. Used when a morph is
+ *  abandoned (unmount mid-flight) rather than completed. */
 export function killMorph(hero: HTMLElement | null): void {
   if (!hero) return;
   gsap.killTweensOf(hero);
-  unpin(hero);
+  gsap.set(hero, { clearProps: "transform,willChange" });
 }

@@ -6,6 +6,7 @@ import Image from "next/image";
 import imageLoader from "@/utils/image-loader";
 import TextLink from "@/components/ui/TextLink";
 import Reveal from "@/components/ui/Reveal";
+import ContactForm from "@/components/contact/ContactForm";
 import {
   ARRIVE_MS,
   FADE_MS,
@@ -269,6 +270,7 @@ export default function AboutContent() {
   const aboutDelay = PORTRAIT_DONE_S + 0.04;
   const contactDelay = aboutDelay + TEXT_STAGGER;
   const downloadDelay = aboutDelay + TEXT_STAGGER * 2;
+  const inquiryDelay = aboutDelay + TEXT_STAGGER * 3;
 
   return (
     <div className="flex w-full flex-col items-center">
@@ -327,7 +329,7 @@ export default function AboutContent() {
           delay={downloadDelay}
           duration={TEXT_DURATION}
           y={0}
-          className="mb-96 mt-[40px] flex flex-col items-center text-center"
+          className="mt-[40px] flex flex-col items-center text-center"
         >
           <h2>Download images on</h2>
           {DOWNLOAD_LINKS.map((link) => (
@@ -341,6 +343,17 @@ export default function AboutContent() {
               {link.label}
             </TextLink>
           ))}
+        </Reveal>
+
+        <Reveal
+          as="section"
+          delay={inquiryDelay}
+          duration={TEXT_DURATION}
+          y={0}
+          className="relative mb-96 mt-[40px] flex w-full max-w-[506px] flex-col items-center px-16 text-center"
+        >
+          <h2>Work inquiries</h2>
+          <ContactForm />
         </Reveal>
       </div>
     </div>

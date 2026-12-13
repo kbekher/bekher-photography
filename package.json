@@ -6,11 +6,13 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint .",
+    "blur": "node scripts/generate-blur.mjs"
   },
   "dependencies": {
     "gsap": "^3.15.0",
     "next": "^16.3.0",
+    "nodemailer": "^8.0.11",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
@@ -18,10 +20,12 @@
     "@eslint/eslintrc": "3",
     "@tailwindcss/postcss": "4",
     "@types/node": "20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "19",
     "@types/react-dom": "19",
     "eslint": "9",
     "eslint-config-next": "15.2.6",
+    "sharp": "^0.35.6",
     "tailwindcss": "4",
     "typescript": "5"
   }
