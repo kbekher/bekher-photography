@@ -40,6 +40,12 @@ npm run dev       # Starts development server on http://localhost:3000
 
 ---
 
+## Contact form
+
+The About page has a work-inquiry form (server action in `src/app/about/actions.ts`, sent with nodemailer over SMTP). Copy `.env.example` to `.env.local` and set `SMTP_USER`, `SMTP_PASS` and `CONTACT_TO` (optional: `SMTP_HOST`, `SMTP_PORT`, `CONTACT_FROM`). Spam protection is a hidden honeypot field plus a minimum fill time of about 3 seconds.
+
+---
+
 ## 📝 License
 
 MIT — Feel free to use and modify.
