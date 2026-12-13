@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import Image from "next/image";
 import imageLoader from "@/utils/image-loader";
 import { useImageRetry } from "@/utils/useImageRetry";
+import { blurStyle } from "@/utils/blur";
+import { TILE_SIZES } from "@/utils/tileImage";
 import { horizontal } from "@/data";
 import { useLightbox } from "./lightbox/LightboxProvider";
 
@@ -45,22 +47,6 @@ export interface PhotoTileProps {
 }
 
 /**
- * Per-orientation, because the two tile shapes are genuinely different widths
- * (PhotoGrid's `--tile-v-w` / `--tile-h-w`) and a single shared value has to
- * be the larger of the two — which silently over-fetched every vertical tile,
- * and verticals are most of the feed.
- *
- * These are px, not vw, on purpose: the tracks are a fixed pixel width at
- * each breakpoint (see PhotoGrid's note on why they don't stretch), so a vw
- * value would be a worse description of the same box. See next.config's
- * `imageSizes` for the candidate widths these resolve against.
- */
-const SIZES = {
-  vertical: "(max-width: 1023px) 141px, 166px",
-  horizontal: "(max-width: 1023px) 180px, 215px",
-} as const;
-
-/**
  * Renders a single photo. Sizing/placement is entirely the caller's job
  * (PhotoGrid's grid engine, or later the lightbox) via `className` — this
  * component just fills whatever box it is given with a cover-fit image,
@@ -80,55 +66,41 @@ export default function PhotoTile({
   interactive = false,
   className = "",
 }: PhotoTileProps) {
-  // Priority tiles are the first row — the LCP element on every grid page —
-  // and they start VISIBLE rather than waiting for React to confirm the load.
-  //
-  // The fade is worth having below the fold and worth nothing above it: the
-  // browser paints a webp atomically once decoded, so there is no half-drawn
-  // image to hide, and gating on `onLoad` meant the largest thing on the page
-  // could not appear until hydration had run and attached the handler. That
-  // put LCP behind ~220KB of JavaScript for a purely decorative fade.
-  const [loaded, setLoaded] = useState(priority);
-  // The resizer's 10-concurrent cap, handled in the one place that knows
-  // about it (`useImageRetry`) rather than here — the lightbox's thumbnail
-  // strip hits the same wall and used to have no answer to it at all.
-  const { attempt, exhausted, onError } = useImageRetry();
+  // Priority tiles (first row, the LCP element) are never held at opacity 0:
+  // the browser paints a webp atomically, and gating on `onLoad` would put LCP
+  // behind hydration. The blurred placeholder sits underneath either way.
+  const { attempt, exhausted, loaded, onError, onLoad, imgRef } = useImageRetry();
   const lightbox = useLightbox();
   const orientation = aspectRatio === horizontal ? "horizontal" : "vertical";
+  const blur = blurStyle(src);
 
-  // Out of retries: reveal the element rather than leaving an invisible hole
-  // in the grid. A browser's broken-image glyph is honest; a tile that never
-  // arrives looks like a layout bug. (The thumbnail strip makes the opposite
-  // call for the same state — see `useImageRetry`'s `exhausted`.)
-  const revealed = loaded || exhausted;
-
-  const image = (
+  // Out of retries: keep the placeholder and drop the <img> entirely so no
+  // broken-image glyph or alt text paints.
+  const image = exhausted ? null : (
     <Image
       // Remounts on retry, which is what re-issues the request. 429s are not
       // cached by CloudFront, so the retry reaches the origin.
       key={attempt}
+      ref={imgRef}
       loader={imageLoader}
       src={`/${src}`}
       alt={alt}
       fill
       draggable={false}
-      /* `priority` is deprecated in Next 16, and these two are the half of it
-         that does the work: start the request immediately, and tell the
-         browser it outranks the rest of the page. The other half — injecting
-         a `<link rel=preload>` into the head — is what `preload` now does,
-         and the docs are explicit that `loading`/`fetchPriority` are the
-         better instrument when you know which images are above the fold. */
+      /* `priority` is deprecated in Next 16; loading/fetchPriority do the work. */
       loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : undefined}
-      sizes={SIZES[orientation]}
-      onLoad={() => setLoaded(true)}
+      sizes={TILE_SIZES[orientation]}
+      onLoad={onLoad}
       onError={onError}
-      className={`object-cover ${revealed ? "opacity-100" : "opacity-0"}`}
+      className={`object-cover ${
+        priority || loaded ? "opacity-100" : "opacity-0"
+      } ${priority ? "" : "transition-opacity duration-[250ms]"}`}
     />
   );
 
   const boxClassName = `relative block overflow-hidden ${
-    revealed ? "" : "image-placeholder"
+    blur || loaded ? "" : "image-placeholder"
   } ${className}`.trim();
 
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
@@ -141,6 +113,7 @@ export default function PhotoTile({
       <button
         type="button"
         onClick={handleClick}
+        style={blur}
         data-index={index}
         data-orientation={orientation}
         className={`${boxClassName} cursor-zoom-in appearance-none border-0 bg-transparent p-0 text-left`}
@@ -152,7 +125,7 @@ export default function PhotoTile({
   }
 
   return (
-    <div className={boxClassName} data-index={index} data-orientation={orientation}>
+    <div className={boxClassName} style={blur} data-index={index} data-orientation={orientation}>
       <div className="absolute inset-0">{image}</div>
     </div>
   );

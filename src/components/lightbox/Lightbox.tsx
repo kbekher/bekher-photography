@@ -15,6 +15,7 @@ import PillButton from "@/components/ui/PillButton";
 import SiteHeader from "@/components/ui/SiteHeader";
 import imageLoader from "@/utils/image-loader";
 import { useImageRetry } from "@/utils/useImageRetry";
+import { blurStyle } from "@/utils/blur";
 import { prefersReducedMotion, useReducedMotion } from "@/utils/useReducedMotion";
 import {
   FADE_MS,
@@ -288,7 +289,8 @@ interface ThumbProps {
  */
 function LightboxThumb({ photo, index, active, render, onSelect, observe }: ThumbProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const { attempt, exhausted, onError } = useImageRetry();
+  const { attempt, exhausted, loaded, onError, onLoad, imgRef } = useImageRetry();
+  const blur = blurStyle(photo.src);
 
   // Passive, not layout: the observer is created in the overlay's LAYOUT
   // effect, and React runs every layout effect in a commit before any passive
@@ -300,6 +302,7 @@ function LightboxThumb({ photo, index, active, render, onSelect, observe }: Thum
     return observe(node);
   }, [observe]);
 
+  // Out of retries: keep the placeholder, drop the <img> (no broken glyph).
   const showImage = render && !exhausted;
   const thumbHorizontal = photo.aspectRatio === horizontal;
 
@@ -313,22 +316,25 @@ function LightboxThumb({ photo, index, active, render, onSelect, observe }: Thum
       onClick={() => onSelect(index)}
       className={`relative block h-[40px] shrink-0 cursor-pointer overflow-hidden outline-none transition-opacity duration-200 ${
         thumbHorizontal ? "aspect-[36/24]" : "aspect-[22/32]"
-      } ${active ? "opacity-100" : "opacity-40 hover:opacity-70"} ${
-        showImage ? "" : "bg-fg/10"
-      }`}
+      } ${active ? "opacity-100" : "opacity-40 hover:opacity-70"} ${blur ? "" : "bg-fg/10"}`}
+      style={blur}
     >
       {showImage ? (
         <Image
           // Remounts on retry, which is what re-issues the request. 429s are
           // not cached by CloudFront, so the retry reaches the origin.
           key={attempt}
+          ref={imgRef}
           loader={imageLoader}
           src={`/${photo.src}`}
           alt=""
           fill
           sizes="40px"
-          className="object-cover"
+          className={`object-cover transition-opacity duration-[250ms] ${
+            loaded ? "opacity-100" : "opacity-0"
+          }`}
           draggable={false}
+          onLoad={onLoad}
           onError={onError}
         />
       ) : null}

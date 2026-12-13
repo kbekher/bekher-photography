@@ -7,61 +7,46 @@ import { useEffect, useRef, useState } from "react";
  *
  * The resizer is capped at 10 concurrent invocations (a new-account Lambda
  * quota) and returns 429 past that, so ANY burst of simultaneous requests to
- * a cold URL loses everything past the tenth. Two places in this app produce
- * such a burst:
+ * a cold URL loses everything past the tenth. The grid (a breakpoint resize
+ * changes `sizes` for every tile at once) and the lightbox thumbnail strip
+ * (a whole row commits at once) both produce such bursts.
  *
- *  - the grid. A resize across the `lg` breakpoint changes `sizes` for every
- *    tile at once, so twenty tiles pick a new srcset candidate simultaneously.
- *    Without a retry those tiles keep their `opacity: 0` forever — `onLoad`
- *    never fires — which is the "broken images after resizing" symptom
- *    exactly: not a broken image, a permanently hidden one.
- *  - the lightbox thumbnail strip. Opening the viewer commits a row of
- *    thumbnails in one go and every one of them fetches a 96px rendition
- *    nothing else on the page has ever asked for. With no error handling at
- *    all — which is what the strip used to have — the throttled ones painted
- *    the browser's broken-image glyph and stayed that way.
- *
- * Two attempts on a staggered backoff is enough to ride out a burst, because
- * the burst is self-clearing: the requests that did succeed have freed their
- * concurrency slots by the time the first retry lands.
- *
- * This lives in one place on purpose. It is a property of the ORIGIN, not of
- * either call site, so a change to the Lambda's quota should be a change to
- * one number here rather than a hunt through the components.
+ * The burst is self-clearing, so a jittered exponential backoff rides it out.
+ * One number here rather than a hunt through the components.
  */
-export const MAX_RETRIES = 2;
+export const MAX_RETRIES = 4;
 export const RETRY_BASE_MS = 400;
 
 export interface ImageRetry {
-  /**
-   * Attempt counter, meant for `key={attempt}` on the `<Image>`. Remounting
-   * is what actually re-issues the request; 429s are not cached by
-   * CloudFront, so the retry reaches the origin.
-   */
+  /** Meant for `key={attempt}` on the `<Image>`: remounting re-issues the request. */
   attempt: number;
   /**
-   * True once `MAX_RETRIES` have been spent and the image is never going to
-   * arrive. Callers decide what that looks like — it is deliberately not a
-   * decision this hook makes, because "no image" reads very differently in a
-   * grid (reveal the element; a hole looks like a layout bug) and in the
-   * thumbnail strip (keep the deliberate grey placeholder; a broken-image
-   * glyph in a 40px box is just noise).
+   * True once `MAX_RETRIES` have been spent. Callers keep their placeholder and
+   * stop rendering the `<img>` so no broken-image glyph or alt text paints.
    */
   exhausted: boolean;
+  /** True once the image has loaded (or was already cached on mount). */
+  loaded: boolean;
   /** Hand straight to `<Image onError>`. */
   onError: () => void;
+  /** Hand straight to `<Image onLoad>`. */
+  onLoad: () => void;
+  /**
+   * Hand to `<Image ref>`. Catches images that finished (or failed) before
+   * hydration attached handlers: a cached image is already `complete` on
+   * mount and its load event has fired.
+   */
+  imgRef: (img: HTMLImageElement | null) => void;
 }
 
 /**
- * Retry-on-error state for a single `<Image>`.
- *
- * One hook instance per image — the backoff is per-image and deliberately
- * jittered, so a shared instance would defeat the whole point (see the
- * stagger below).
+ * Retry/loaded state for a single `<Image>`. One hook instance per image: the
+ * backoff is per-image and jittered so throttled images don't retry in lockstep.
  */
 export function useImageRetry(): ImageRetry {
   const [attempt, setAttempt] = useState(0);
   const [exhausted, setExhausted] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const retryTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -71,15 +56,25 @@ export function useImageRetry(): ImageRetry {
   }, []);
 
   const onError = () => {
+    if (retryTimer.current !== null) return;
     if (attempt >= MAX_RETRIES) {
       setExhausted(true);
       return;
     }
-    // Staggered so twenty simultaneously-throttled images don't retry in
-    // lockstep and reproduce the burst that throttled them.
-    const backoff = RETRY_BASE_MS * (attempt + 1) + Math.random() * RETRY_BASE_MS;
-    retryTimer.current = window.setTimeout(() => setAttempt((n) => n + 1), backoff);
+    const backoff = RETRY_BASE_MS * 2 ** attempt + Math.random() * RETRY_BASE_MS;
+    retryTimer.current = window.setTimeout(() => {
+      retryTimer.current = null;
+      setAttempt((n) => n + 1);
+    }, backoff);
   };
 
-  return { attempt, exhausted, onError };
+  const onLoad = () => setLoaded(true);
+
+  const imgRef = (img: HTMLImageElement | null) => {
+    if (!img || !img.complete) return;
+    if (img.naturalWidth > 0) setLoaded(true);
+    else if (img.getAttribute("src")) onError();
+  };
+
+  return { attempt, exhausted, loaded, onError, onLoad, imgRef };
 }

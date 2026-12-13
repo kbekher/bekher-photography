@@ -1,11 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import PillButton from "@/components/ui/PillButton";
 import Reveal from "@/components/ui/Reveal";
 import imageLoader from "@/utils/image-loader";
+import { preloadCollectionTiles } from "@/utils/imagePreload";
 import { prefersReducedMotion, useReducedMotion } from "@/utils/useReducedMotion";
 import {
   ARRIVE_MS,
@@ -16,7 +18,7 @@ import {
   RISE_PX,
   STAGGER_TEXT_MS,
 } from "@/components/intro/introTimings";
-import { galleriesData, keptCollectionSlugs, vertical, type Photo } from "@/data";
+import { galleriesData, keptCollectionSlugs, vertical, type CollectionSlug, type Photo } from "@/data";
 
 // Index_Small_Vertical / Index_Small_Horizontal, per spec §3.
 const REST_VERTICAL = { w: 22, h: 32 };
@@ -101,7 +103,36 @@ function settleName(el: HTMLElement) {
   gsap.set(el, { opacity: 1, x: 0, y: 0, clearProps: "transform" });
 }
 
+const HOVER_PRELOAD = 8;
+const IDLE_PRELOAD = 4;
+
 export default function IndexList() {
+  const router = useRouter();
+  const prefetched = useRef(new Set<string>());
+
+  // Warm a collection before the visitor lands on it: its route (once) and
+  // its first grid tiles, through the shared throttled queue.
+  const warm = (slug: CollectionSlug) => {
+    preloadCollectionTiles(slug, HOVER_PRELOAD);
+    const href = `/collections/${slug}`;
+    if (!prefetched.current.has(href)) {
+      prefetched.current.add(href);
+      router.prefetch(href);
+    }
+  };
+
+  // Idle: the first few tiles of every collection. Queued after any hover
+  // preloads, and deduped against them.
+  useEffect(() => {
+    const run = () => collections.forEach((c) => preloadCollectionTiles(c.slug, IDLE_PRELOAD));
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(run, { timeout: 3000 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(run, 1200);
+    return () => window.clearTimeout(id);
+  }, []);
+
   const shouldReduceMotion = useReducedMotion();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
@@ -197,9 +228,17 @@ export default function IndexList() {
               <PillButton
                 href={`/collections/${c.slug}`}
                 className={activeIndex === i ? "!bg-surface" : ""}
-                onMouseEnter={() => setActiveIndex(i)}
+                onMouseEnter={() => {
+                  setActiveIndex(i);
+                  warm(c.slug);
+                }}
+                onTouchStart={() => warm(c.slug)}
+                onClick={() => warm(c.slug)}
                 onMouseLeave={() => setActiveIndex(null)}
-                onFocus={() => setActiveIndex(i)}
+                onFocus={() => {
+                  setActiveIndex(i);
+                  warm(c.slug);
+                }}
                 onBlur={() => setActiveIndex(null)}
               >
                 {c.name}
