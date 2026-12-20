@@ -7,7 +7,7 @@ import AboutContent from "@/components/AboutContent";
 // bring strangers to a photographer's about page are how to reach her and
 // whether the images can be used — both are on this page, so both are here.
 const ABOUT_DESCRIPTION =
-  "About Kristina Bekher — a Ukrainian film photographer and software engineer based in Germany. Get in touch, or download her photos free on Unsplash and Pexels.";
+  "About Kristina Bekher — a Ukrainian film photographer and software engineer based in Germany.";
 
 export const metadata: Metadata = {
   // Own canonical, not the root layout's — see the note there.

@@ -15,8 +15,7 @@ import { SITE_URL } from "@/constants/constants";
  * GPTBot, CCBot, Google-Extended and friends are all allowed, by omission. It
  * is a real choice and a reversible one — add a rule here to opt out — but
  * blocking them also removes the work from the AI search surfaces people
- * increasingly use to find photographers, and these same photographs are
- * already published for free download on Unsplash and Pexels. Opting out here
+ * increasingly use to find photographers. Opting out here
  * while giving them away there would protect nothing.
  */
 export default function robots(): MetadataRoute.Robots {
